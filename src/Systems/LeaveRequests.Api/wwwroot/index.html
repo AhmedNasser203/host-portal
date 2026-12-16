@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Leave requests</title>
+    <!-- Relative paths: the page is served at /systems/leave-requests/ through the portal gateway. -->
+    <link rel="stylesheet" href="app.css" />
+</head>
+<body>
+<header>
+    <div>
+        <h1>Leave requests</h1>
+        <p class="muted" id="who">Loading…</p>
+    </div>
+    <div class="balance" id="balance" hidden>
+        <span class="big" id="remaining">–</span>
+        <span class="muted">annual days left<br /><span id="balance-detail"></span></span>
+    </div>
+</header>
+
+<p class="banner error" id="error" hidden></p>
+
+<nav class="tabs">
+    <button class="tab active" data-tab="mine">My requests</button>
+    <button class="tab" data-tab="approvals" id="approvals-tab" hidden>To approve <span class="count" id="pending-count"></span></button>
+</nav>
+
+<section id="mine">
+    <form id="new-request" class="card" novalidate>
+        <h2>Ask for leave</h2>
+        <div class="grid">
+            <label>Type
+                <select name="type">
+                    <option value="Annual">Annual</option>
+                    <option value="Sick">Sick</option>
+                    <option value="Unpaid">Unpaid</option>
+                </select>
+                <small class="field-error" data-for="type"></small>
+            </label>
+            <label>From <input type="date" name="from" required /><small class="field-error" data-for="from"></small></label>
+            <label>To <input type="date" name="to" required /><small class="field-error" data-for="to"></small></label>
+        </div>
+        <label>Reason <input name="reason" maxlength="500" placeholder="Family trip, doctor's appointment…" required />
+            <small class="field-error" data-for="reason"></small></label>
+        <button type="submit" class="primary">Send request</button>
+    </form>
+
+    <div class="card">
+        <h2>History</h2>
+        <table>
+            <thead><tr><th>Type</th><th>Dates</th><th>Days</th><th>Reason</th><th>Status</th><th></th></tr></thead>
+            <tbody id="mine-rows"></tbody>
+        </table>
+        <p class="muted empty" id="mine-empty" hidden>No requests yet.</p>
+    </div>
+</section>
+
+<section id="approvals" hidden>
+    <div class="stats" id="summary"></div>
+    <div class="card">
+        <h2>Waiting for a decision</h2>
+        <table>
+            <thead><tr><th>Employee</th><th>Type</th><th>Dates</th><th>Days</th><th>Reason</th><th></th></tr></thead>
+            <tbody id="pending-rows"></tbody>
+        </table>
+        <p class="muted empty" id="pending-empty" hidden>Nothing waiting.</p>
+    </div>
+</section>
+
+<script src="app.js"></script>
+</body>
+</html>

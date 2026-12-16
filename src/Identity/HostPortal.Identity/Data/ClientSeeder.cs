@@ -12,8 +12,19 @@ public sealed class ClientsOptions
     public HostPortalClient HostPortal { get; set; } = new();
     public List<ServiceClient> Services { get; set; } = [];
 
-    /// <summary>Resources the host portal may exchange a user's token for (one per system that accepts OIDC tokens).</summary>
-    public List<string> ExchangeAudiences { get; set; } = [PortalScopes.SystemAResource];
+    /// <summary>
+    /// Systems that accept the portal's OIDC tokens (auth mode <c>BearerToken</c>). Each gets an API scope, and the host
+    /// portal may exchange a user's token for a token whose audience is that system. Adding a system is a config change.
+    /// </summary>
+    public List<ApiResource> ApiResources { get; set; } = [];
+}
+
+/// <summary>A system that accepts the portal's tokens: its audience (resource) and the scope that grants access to it.</summary>
+public sealed class ApiResource
+{
+    public string Audience { get; set; } = string.Empty;
+    public string Scope { get; set; } = string.Empty;
+    public string DisplayName { get; set; } = string.Empty;
 }
 
 public sealed class HostPortalClient
@@ -45,20 +56,20 @@ public sealed class ClientSeeder(IServiceScopeFactory scopeFactory, IOptions<Cli
         var services = scope.ServiceProvider;
         await services.GetRequiredService<IdentityDbContext>().Database.EnsureCreatedAsync(cancellationToken);
 
-        await SeedScopesAsync(services.GetRequiredService<IOpenIddictScopeManager>(), cancellationToken);
+        await SeedScopesAsync(services.GetRequiredService<IOpenIddictScopeManager>(), options.Value, cancellationToken);
         await SeedClientsAsync(services.GetRequiredService<IOpenIddictApplicationManager>(), options.Value, cancellationToken);
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    private static async Task SeedScopesAsync(IOpenIddictScopeManager manager, CancellationToken cancellationToken)
+    private static async Task SeedScopesAsync(IOpenIddictScopeManager manager, ClientsOptions options, CancellationToken cancellationToken)
     {
-        var scopes = new[]
+        var scopes = new List<(string Name, string Display, string Resource)>
         {
-            (Name: PortalScopes.HostPortalApi, Display: "Host portal", Resource: PortalScopes.HostPortalResource),
-            (Name: PortalScopes.PortalInternal, Display: "Portal internal services", Resource: PortalScopes.HostPortalResource),
-            (Name: PortalScopes.SystemAApi, Display: "System A", Resource: PortalScopes.SystemAResource),
+            (PortalScopes.HostPortalApi, "Host portal", PortalScopes.HostPortalResource),
+            (PortalScopes.PortalInternal, "Portal internal services", PortalScopes.HostPortalResource),
         };
+        scopes.AddRange(options.ApiResources.Select(r => (r.Scope, r.DisplayName, r.Audience)));
 
         foreach (var (name, display, resource) in scopes)
         {
@@ -95,12 +106,14 @@ public sealed class ClientSeeder(IServiceScopeFactory scopeFactory, IOptions<Cli
                 Permissions.Scopes.Profile,
                 Permissions.Scopes.Roles,
                 Permissions.Prefixes.Scope + PortalScopes.HostPortalApi,
-                Permissions.Prefixes.Scope + PortalScopes.SystemAApi,
             },
             Requirements = { Requirements.Features.ProofKeyForCodeExchange },
         };
-        foreach (var audience in options.ExchangeAudiences)
-            portal.Permissions.Add(Permissions.Prefixes.Audience + audience);
+        foreach (var resource in options.ApiResources)
+        {
+            portal.Permissions.Add(Permissions.Prefixes.Scope + resource.Scope);
+            portal.Permissions.Add(Permissions.Prefixes.Audience + resource.Audience);
+        }
         foreach (var baseUrl in host.BaseUrls.Select(u => u.TrimEnd('/')))
         {
             portal.RedirectUris.Add(new Uri($"{baseUrl}/signin-oidc"));

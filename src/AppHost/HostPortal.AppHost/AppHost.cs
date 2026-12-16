@@ -14,6 +14,7 @@ var hostUrl = host.GetEndpoint("https");
 var systemA = builder.AddDotnetProject("system-a", Path.Combine(src, "Systems/SystemA.Api/SystemA.Api.csproj"));
 var systemB = builder.AddDotnetProject("system-b", Path.Combine(src, "Systems/SystemB.Legacy/SystemB.Legacy.csproj"));
 var systemC = builder.AddDotnetProject("system-c", Path.Combine(src, "Systems/SystemC.Api/SystemC.Api.csproj"));
+var leaveRequests = builder.AddDotnetProject("leave-requests", Path.Combine(src, "Systems/LeaveRequests.Api/LeaveRequests.Api.csproj"));
 
 // The identity server needs to know where the host signs in from (redirect URIs).
 identity
@@ -28,9 +29,10 @@ host
     .WithEnvironment("Portal__Systems__system-a__Destination", systemA.GetEndpoint("https"))
     .WithEnvironment("Portal__Systems__system-b__Destination", systemB.GetEndpoint("https"))
     .WithEnvironment("Portal__Systems__system-c__Destination", systemC.GetEndpoint("https"))
+    .WithEnvironment("Portal__Systems__leave-requests__Destination", leaveRequests.GetEndpoint("https"))
     .WaitFor(identity);
 
-foreach (var system in new[] { systemA, systemB, systemC })
+foreach (var system in new[] { systemA, systemB, systemC, leaveRequests })
 {
     system
         .WithReference(redis).WaitFor(redis)
