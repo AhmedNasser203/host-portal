@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Unified audit events for the Host portal, written through a transactional outbox and delivered to the central audit store.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\HostPortal.Common\HostPortal.Common.csproj" />
+    <ProjectReference Include="..\HostPortal.Security\HostPortal.Security.csproj" />
+    <ProjectReference Include="..\HostPortal.Tracing\HostPortal.Tracing.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,45 @@
+@page "/account/login"
+@model HostPortal.Identity.Pages.Account.LoginModel
+@{
+    Layout = null;
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sign in · Host portal</title>
+    <link rel="stylesheet" href="~/login.css" />
+</head>
+<body>
+<main class="card">
+    <h1>Host portal</h1>
+    <p class="hint">Sign in once to open every system you have access to.</p>
+
+    @if (!string.IsNullOrEmpty(Model.ErrorMessage))
+    {
+        <p class="error" role="alert">@Model.ErrorMessage</p>
+    }
+
+    <form method="post">
+        <input type="hidden" asp-for="ReturnUrl" />
+        <label>User name
+            <input asp-for="UserName" autocomplete="username" autofocus required />
+        </label>
+        <label>Password
+            <input asp-for="Password" type="password" autocomplete="current-password" required />
+        </label>
+        <button type="submit">Sign in</button>
+    </form>
+
+    @if (Model.ShowDemoUsers)
+    {
+        <details class="demo">
+            <summary>Demo users (Development only)</summary>
+            <p><code>alice</code> sees every system and is a portal admin. <code>bob</code> sees System A and System B.
+               <code>carol</code> sees System C only. The password for each is <code>Passw0rd!</code>.</p>
+        </details>
+    }
+</main>
+</body>
+</html>

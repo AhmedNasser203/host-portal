@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Notifications for the Host portal: one service, many channels (in-app over SignalR, email).</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="MailKit" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\HostPortal.Common\HostPortal.Common.csproj" />
+    <ProjectReference Include="..\HostPortal.Security\HostPortal.Security.csproj" />
+    <ProjectReference Include="..\HostPortal.Tracing\HostPortal.Tracing.csproj" />
+  </ItemGroup>
+</Project>

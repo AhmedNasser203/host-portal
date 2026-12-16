@@ -1,0 +1,128 @@
+using System.Security.Cryptography.X509Certificates;
+using HostPortal.Audit;
+using HostPortal.Common.Security;
+using HostPortal.Identity.Data;
+using HostPortal.Identity.Endpoints;
+using HostPortal.Identity.Users;
+using HostPortal.Logging;
+using HostPortal.ServiceDefaults;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.EntityFrameworkCore;
+using static OpenIddict.Abstractions.OpenIddictConstants;
+
+const string SystemName = "identity";
+
+var builder = WebApplication.CreateBuilder(args);
+var isLocal = builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("Testing");
+
+builder.AddPortalServiceDefaults(SystemName);
+
+builder.Services.AddDbContext<IdentityDbContext>(options =>
+{
+    options.UseSqlite(builder.Configuration.GetConnectionString("identity") ?? "Data Source=identity.db");
+    options.UseOpenIddict();
+});
+
+// The seeder creates the database, so it is registered before the audit outbox dispatcher that reads it.
+builder.Services.AddOptions<ClientsOptions>().Bind(builder.Configuration.GetSection(ClientsOptions.SectionName));
+builder.Services.AddHostedService<ClientSeeder>();
+builder.AddPortalAudit<IdentityDbContext>(SystemName);
+
+builder.Services.AddOptions<UserStoreOptions>().Bind(builder.Configuration.GetSection(UserStoreOptions.SectionName));
+builder.Services.AddSingleton<IPortalUserStore, ConfiguredUserStore>();
+
+// The SSO session: once signed in here, every portal client gets tokens without asking for the password again.
+builder.Services.AddAuthentication(ConnectEndpoints.SessionScheme)
+    .AddCookie(ConnectEndpoints.SessionScheme, options =>
+    {
+        options.LoginPath = "/account/login";
+        options.Cookie.Name = "hp.identity";
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SameSite = SameSiteMode.Lax;
+        options.Cookie.SecurePolicy = isLocal ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
+        options.ExpireTimeSpan = TimeSpan.FromHours(8);
+        options.SlidingExpiration = true;
+    });
+builder.Services.AddAuthorization();
+builder.Services.AddRazorPages();
+
+builder.Services.AddOpenIddict()
+    .AddCore(options => options.UseEntityFrameworkCore().UseDbContext<IdentityDbContext>())
+    .AddServer(options =>
+    {
+        options.SetAuthorizationEndpointUris("connect/authorize")
+            .SetTokenEndpointUris("connect/token")
+            .SetUserInfoEndpointUris("connect/userinfo")
+            .SetEndSessionEndpointUris("connect/endsession")
+            .SetRevocationEndpointUris("connect/revoke");
+
+        options.AllowAuthorizationCodeFlow()
+            .RequireProofKeyForCodeExchange()
+            .AllowRefreshTokenFlow()
+            .AllowClientCredentialsFlow()
+            .AllowTokenExchangeFlow();
+
+        options.RegisterScopes(
+            Scopes.Email, Scopes.Profile, Scopes.Roles, Scopes.OfflineAccess,
+            PortalScopes.HostPortalApi, PortalScopes.PortalInternal, PortalScopes.SystemAApi);
+
+        // Systems the gateway may ask a token for during token exchange (the "audience" parameter).
+        options.RegisterAudiences(builder.Configuration.GetSection("Clients:ExchangeAudiences").Get<string[]>()
+            ?? [PortalScopes.SystemAResource]);
+
+        options.SetAccessTokenLifetime(TimeSpan.FromMinutes(15))
+            .SetRefreshTokenLifetime(TimeSpan.FromHours(8));
+
+        // Access tokens are signed JWTs, not encrypted, so any system can validate them with standard JWT bearer.
+        options.DisableAccessTokenEncryption();
+
+        var signing = builder.Configuration["Identity:SigningCertificate:Path"];
+        if (!string.IsNullOrEmpty(signing))
+        {
+            options.AddSigningCertificate(X509CertificateLoader.LoadPkcs12FromFile(
+                signing, builder.Configuration["Identity:SigningCertificate:Password"]));
+            options.AddEncryptionCertificate(X509CertificateLoader.LoadPkcs12FromFile(
+                builder.Configuration["Identity:EncryptionCertificate:Path"]!,
+                builder.Configuration["Identity:EncryptionCertificate:Password"]));
+        }
+        else if (isLocal)
+        {
+            // New keys on every start: tokens from before a restart stop working, which is fine on a laptop.
+            options.AddEphemeralSigningKey().AddEphemeralEncryptionKey();
+        }
+        else
+        {
+            throw new InvalidOperationException("Configure Identity:SigningCertificate and Identity:EncryptionCertificate outside Development.");
+        }
+
+        var aspNetCore = options.UseAspNetCore()
+            .EnableAuthorizationEndpointPassthrough()
+            .EnableTokenEndpointPassthrough()
+            .EnableUserInfoEndpointPassthrough()
+            .EnableEndSessionEndpointPassthrough()
+            .EnableStatusCodePagesIntegration();
+        if (isLocal)
+            aspNetCore.DisableTransportSecurityRequirement();
+    });
+
+var app = builder.Build();
+
+app.UsePortalDefaults();
+app.UseStaticFiles();
+app.UseRouting();
+app.UseAuthentication();
+app.UseAuthorization();
+app.UsePortalUserLogContext();
+
+app.MapRazorPages();
+app.MapConnectEndpoints();
+app.MapPortalHealthEndpoints();
+app.MapGet("/", () => Results.Text("Host portal identity server. Discovery: /.well-known/openid-configuration"));
+
+app.Run();
+
+namespace HostPortal.Identity
+{
+    /// <summary>Lets tests start this app with WebApplicationFactory.</summary>
+    public sealed class IdentityEntryPoint;
+}

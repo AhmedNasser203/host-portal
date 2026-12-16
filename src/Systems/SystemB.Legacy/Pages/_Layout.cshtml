@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <title>System B · @ViewData["Title"]</title>
+    <style>
+        body { font-family: Georgia, "Times New Roman", serif; margin: 0; background: #faf7f0; color: #2d2a26; }
+        header { background: #5b4636; color: #fff; padding: .8rem 1.5rem; display: flex; justify-content: space-between; }
+        header a, header button { color: #fff; background: none; border: 0; font: inherit; cursor: pointer; text-decoration: underline; }
+        main { padding: 1.5rem; }
+        table { border-collapse: collapse; min-width: 520px; background: #fff; }
+        td, th { border: 1px solid #d6cfc4; padding: .45rem .7rem; text-align: left; }
+        .note { background: #fff8e1; border: 1px solid #e8d9a8; padding: .6rem .9rem; max-width: 640px; }
+        input { padding: .35rem; } .error { color: #a61b1b; }
+    </style>
+</head>
+<body>
+<header>
+    <strong>System B · Records (legacy)</strong>
+    @if (User.Identity?.IsAuthenticated == true)
+    {
+        <form method="post" asp-page="/Logout"><span>@User.Identity.Name</span> · <button type="submit">Sign out of System B</button></form>
+    }
+</header>
+<main>@RenderBody()</main>
+</body>
+</html>

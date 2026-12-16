@@ -1,0 +1,13 @@
+@page "/login"
+@model LoginModel
+@{ ViewData["Title"] = "Sign in"; }
+<h2>Sign in to System B</h2>
+<p class="note">This is System B's own login, for people who open it directly. Inside the portal you are signed in automatically.<br />
+Demo accounts: <code>alice.b</code> / <code>bob.b</code>, password <code>Legacy1!</code>.</p>
+@if (Model.Error is not null) { <p class="error">@Model.Error</p> }
+<form method="post">
+    <input type="hidden" asp-for="ReturnUrl" />
+    <p><label>Login <input asp-for="Login" required /></label></p>
+    <p><label>Password <input asp-for="Password" type="password" required /></label></p>
+    <button type="submit">Sign in</button>
+</form>

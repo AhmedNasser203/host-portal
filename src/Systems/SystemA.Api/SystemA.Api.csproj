@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\BuildingBlocks\HostPortal.ServiceDefaults\HostPortal.ServiceDefaults.csproj" />
+    <ProjectReference Include="..\..\BuildingBlocks\HostPortal.Audit\HostPortal.Audit.csproj" />
+    <ProjectReference Include="..\..\BuildingBlocks\HostPortal.Notifications\HostPortal.Notifications.csproj" />
+  </ItemGroup>
+</Project>

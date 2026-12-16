@@ -1,0 +1,27 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+    <!-- Shared libraries are published to the internal NuGet feed with this version. -->
+    <Version>1.0.0</Version>
+    <Authors>Host Portal Platform Team</Authors>
+    <Company>Host Portal</Company>
+    <RepositoryUrl>https://github.com/ahmednasser203/host-portal</RepositoryUrl>
+  </PropertyGroup>
+
+  <!-- Everything under src/BuildingBlocks is packable as an internal NuGet package. -->
+  <PropertyGroup Condition="$(MSBuildProjectDirectory.Contains('BuildingBlocks'))">
+    <IsPackable>true</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <PackageTags>host-portal;platform;shared</PackageTags>
+  </PropertyGroup>
+  <PropertyGroup Condition="!$(MSBuildProjectDirectory.Contains('BuildingBlocks'))">
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+</Project>

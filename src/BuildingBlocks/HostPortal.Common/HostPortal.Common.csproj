@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Shared primitives for every system in the Host portal: user context, Result, paging and shared contracts.</Description>
+  </PropertyGroup>
+</Project>

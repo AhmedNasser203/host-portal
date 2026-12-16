@@ -1,0 +1,32 @@
+<Solution>
+  <Folder Name="/src/" />
+  <Folder Name="/src/AppHost/">
+    <Project Path="src/AppHost/HostPortal.AppHost/HostPortal.AppHost.csproj" />
+  </Folder>
+  <Folder Name="/src/BuildingBlocks/">
+    <Project Path="src/BuildingBlocks/HostPortal.Audit/HostPortal.Audit.csproj" />
+    <Project Path="src/BuildingBlocks/HostPortal.Caching/HostPortal.Caching.csproj" />
+    <Project Path="src/BuildingBlocks/HostPortal.Common/HostPortal.Common.csproj" />
+    <Project Path="src/BuildingBlocks/HostPortal.Exceptions/HostPortal.Exceptions.csproj" />
+    <Project Path="src/BuildingBlocks/HostPortal.Logging/HostPortal.Logging.csproj" />
+    <Project Path="src/BuildingBlocks/HostPortal.Notifications/HostPortal.Notifications.csproj" />
+    <Project Path="src/BuildingBlocks/HostPortal.Security/HostPortal.Security.csproj" />
+    <Project Path="src/BuildingBlocks/HostPortal.ServiceDefaults/HostPortal.ServiceDefaults.csproj" />
+    <Project Path="src/BuildingBlocks/HostPortal.Tracing/HostPortal.Tracing.csproj" />
+  </Folder>
+  <Folder Name="/src/Host/">
+    <Project Path="src/Host/HostPortal.Host/HostPortal.Host.csproj" />
+  </Folder>
+  <Folder Name="/src/Identity/">
+    <Project Path="src/Identity/HostPortal.Identity/HostPortal.Identity.csproj" />
+  </Folder>
+  <Folder Name="/src/Systems/">
+    <Project Path="src/Systems/SystemA.Api/SystemA.Api.csproj" />
+    <Project Path="src/Systems/SystemB.Legacy/SystemB.Legacy.csproj" />
+    <Project Path="src/Systems/SystemC.Api/SystemC.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/HostPortal.IntegrationTests/HostPortal.IntegrationTests.csproj" />
+    <Project Path="tests/HostPortal.UnitTests/HostPortal.UnitTests.csproj" />
+  </Folder>
+</Solution>

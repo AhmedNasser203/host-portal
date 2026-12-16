@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <title>System C · Reports</title>
+    <style>
+        body { font-family: system-ui, sans-serif; margin: 1.5rem 2rem; color: #102a43; background: #f0f4f8; }
+        .card { background: #fff; border-radius: 10px; padding: 1rem 1.25rem; max-width: 760px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+        li { margin: .3rem 0; } .muted { color: #627d98; } .error { color: #c81e1e; }
+        input, button { padding: .4rem .6rem; border-radius: 6px; border: 1px solid #9fb3c8; }
+        button { background: #127fbf; color: #fff; border-color: #127fbf; cursor: pointer; }
+    </style>
+</head>
+<body>
+<h1>System C · Reports</h1>
+<div class="card">
+    <p class="muted" id="who">Loading…</p>
+    <form id="generate"><input id="name" placeholder="Report name" maxlength="100" required /> <button>Generate</button></form>
+    <p class="error" id="error" hidden></p>
+    <ul id="reports"></ul>
+</div>
+<script>
+// Relative URLs: the gateway at /systems/system-c/ adds the API key and the user headers.
+const el = (id) => document.getElementById(id);
+async function call(path, options = {}) {
+    const response = await fetch(path, { ...options, headers: { "X-CSRF": "1", "Content-Type": "application/json", ...(options.headers || {}) } });
+    const body = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(body?.errors ? Object.values(body.errors).flat().join(" ") : `${body?.title ?? "HTTP " + response.status}`);
+    return body;
+}
+function show(error) { el("error").textContent = error.message; el("error").hidden = false; }
+async function load() {
+    const data = await call("api/reports?page=1&pageSize=20");
+    el("reports").replaceChildren(...data.items.map((r) => {
+        const li = document.createElement("li");
+        li.textContent = `${r.name} · ${r.rowCount} rows · by ${r.requestedBy} · ${new Date(r.createdAt).toLocaleString()}`;
+        return li;
+    }));
+}
+el("generate").onsubmit = async (event) => {
+    event.preventDefault(); el("error").hidden = true;
+    try { await call("api/reports", { method: "POST", body: JSON.stringify({ name: el("name").value }) }); el("name").value = ""; await load(); }
+    catch (error) { show(error); }
+};
+call("api/me").then((me) => { el("who").textContent = `Signed in as ${me.userName}, ${me.signedInWith}.`; }).catch(show);
+load().catch(show);
+</script>
+</body>
+</html>

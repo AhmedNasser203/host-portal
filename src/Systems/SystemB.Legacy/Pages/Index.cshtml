@@ -1,0 +1,33 @@
+@page
+@model IndexModel
+@{ ViewData["Title"] = "Records"; }
+<p class="note">
+    Signed in to System B as account <strong>@Model.AccountNumber</strong> (@User.Identity?.Name)
+    @if (Model.SignedInVia == "portal")
+    {
+        <span>through the portal: the gateway's signed headers were translated into this system's own session.</span>
+    }
+    else
+    {
+        <span>with System B's own login form.</span>
+    }
+</p>
+@if (Model.Message is not null) { <p><strong>@Model.Message</strong></p> }
+<h2>Your records</h2>
+<table>
+    <tr><th>#</th><th>Title</th><th>State</th><th></th></tr>
+    @foreach (var record in Model.Records)
+    {
+        <tr>
+            <td>@record.Id</td>
+            <td>@record.Title</td>
+            <td>@(record.IsArchived ? "Archived" : "Open")</td>
+            <td>
+                @if (!record.IsArchived)
+                {
+                    <form method="post" asp-page-handler="Archive" asp-route-id="@record.Id"><button type="submit">Archive</button></form>
+                }
+            </td>
+        </tr>
+    }
+</table>

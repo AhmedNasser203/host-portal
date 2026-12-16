@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <title>System A · Orders</title>
+    <style>
+        body { font-family: system-ui, sans-serif; margin: 1.5rem 2rem; color: #1f2933; }
+        table { border-collapse: collapse; width: 100%; max-width: 900px; }
+        th, td { text-align: left; padding: .5rem .6rem; border-bottom: 1px solid #e4e7eb; }
+        .pill { padding: .1rem .5rem; border-radius: 999px; font-size: .8rem; background: #fef3c7; }
+        .pill.approved { background: #d1fae5; }
+        button { padding: .3rem .7rem; border-radius: 6px; border: 1px solid #2f5bea; background: #fff; color: #2f5bea; cursor: pointer; }
+        .muted { color: #616e7c; } .error { color: #c81e1e; }
+        .pager { margin-top: 1rem; display: flex; gap: .75rem; align-items: center; }
+    </style>
+</head>
+<body>
+<h1>System A · Orders</h1>
+<p class="muted" id="who">Loading…</p>
+<p class="error" id="error" hidden></p>
+<table>
+    <thead><tr><th>#</th><th>Customer</th><th>Amount</th><th>Status</th><th></th></tr></thead>
+    <tbody id="rows"></tbody>
+</table>
+<div class="pager">
+    <button id="prev">Previous</button><span id="page" class="muted"></span><button id="next">Next</button>
+</div>
+<script>
+// Relative URLs: the page is served at /systems/system-a/ through the portal gateway, which adds the bearer token.
+let page = 1;
+const el = (id) => document.getElementById(id);
+async function call(path, options = {}) {
+    const response = await fetch(path, { ...options, headers: { "X-CSRF": "1", ...(options.headers || {}) } });
+    const body = response.status === 204 ? null : await response.json().catch(() => null);
+    if (!response.ok) throw new Error(body?.title ? `${body.title} (${body.code})` : `HTTP ${response.status}`);
+    return body;
+}
+function cell(row, value) { const td = document.createElement("td"); td.textContent = value; row.append(td); return td; }
+async function load() {
+    el("error").hidden = true;
+    const data = await call(`api/orders?page=${page}&pageSize=10`);
+    const rows = el("rows"); rows.replaceChildren();
+    for (const order of data.items) {
+        const tr = document.createElement("tr");
+        cell(tr, order.id); cell(tr, order.customer); cell(tr, order.amount.toFixed(2));
+        const status = cell(tr, ""); const pill = document.createElement("span");
+        pill.className = `pill ${order.status}`; pill.textContent = order.status; status.append(pill);
+        const action = cell(tr, "");
+        if (order.status === "pending") {
+            const button = document.createElement("button"); button.textContent = "Approve";
+            button.onclick = () => call(`api/orders/${order.id}/approve`, { method: "POST" }).then(load).catch(show);
+            action.append(button);
+        }
+        rows.append(tr);
+    }
+    el("page").textContent = `Page ${data.page} of ${data.totalPages}`;
+    el("prev").disabled = !data.hasPrevious; el("next").disabled = !data.hasNext;
+}
+function show(error) { el("error").textContent = error.message; el("error").hidden = false; }
+el("prev").onclick = () => { page--; load().catch(show); };
+el("next").onclick = () => { page++; load().catch(show); };
+call("api/me").then((me) => { el("who").textContent = `Signed in as ${me.userName} with an ${me.signedInWith}.`; }).catch(show);
+load().catch(show);
+</script>
+</body>
+</html>
