@@ -7,6 +7,8 @@ using System.Web;
 using System.Collections.Concurrent;
 using HostPortal.Common.Contracts;
 using HostPortal.Identity;
+using HostPortal.Identity.Users.Ldap;
+using HostPortal.MockOidc;
 using HostPortal.Notifications.Channels;
 using LeaveRequests.Api.Data;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -30,7 +32,15 @@ public sealed partial class PortalFixture : IAsyncLifetime
 
     private readonly string _dataDirectory = Directory.CreateTempSubdirectory("host-portal-tests").FullName;
 
+    public const string PartnersIssuer = "https://idp.test/";
+    public const string StaffSsoIssuer = "https://sso.test/";
+    public const string IdentityBrowserBase = "https://localhost";
+
     public WebApplicationFactory<IdentityEntryPoint> Identity { get; private set; } = null!;
+
+    /// <summary>Outside providers: partners (new users allowed) and a staff single sign-on that links by verified email.</summary>
+    public WebApplicationFactory<MockOidcEntryPoint> Partners { get; private set; } = null!;
+    public WebApplicationFactory<MockOidcEntryPoint> StaffSso { get; private set; } = null!;
     public WebApplicationFactory<OrdersDbContext> SystemA { get; private set; } = null!;
     public WebApplicationFactory<LeaveDbContext> LeaveRequests { get; private set; } = null!;
 
@@ -39,8 +49,49 @@ public sealed partial class PortalFixture : IAsyncLifetime
 
     public Task InitializeAsync()
     {
+        Partners = MockProvider(PartnersIssuer, "partners", "Partner sign-in",
+            ("pat-1", "pat", "Pat Partner", "pat@partner.example", "partner"),
+            ("sam-1", "sam", "Sam Supplier", "sam@supplier.example", "supplier"),
+            ("lee-1", "lee", "Lee Partner", "lee@partner.example", "partner"));
+        StaffSso = MockProvider(StaffSsoIssuer, "staff-sso", "Staff single sign-on",
+            ("carol-sso", "carol.c", "Carol Clerk", "carol@host-portal.local", "staff"));
+
         Identity = new WebApplicationFactory<IdentityEntryPoint>().WithWebHostBuilder(web =>
         {
+            // The identity server reaches the outside providers through their in-memory servers.
+            web.ConfigureServices(services =>
+            {
+                services.ConfigureAll<Microsoft.Extensions.Http.HttpClientFactoryOptions>(options =>
+                    options.HttpMessageHandlerBuilderActions.Add(handler => handler.AdditionalHandlers.Add(new RouteToTestServers(new()
+                    {
+                        ["idp.test"] = Partners.Server,
+                        ["sso.test"] = StaffSso.Server,
+                    }))));
+                services.Replace(ServiceDescriptor.Singleton<ILdapDirectory>(new FakeDirectory()));
+            });
+            Setting(web, "ExternalSignIn:Providers:0:Name", "partners");
+            Setting(web, "ExternalSignIn:Providers:0:DisplayName", "Partner sign-in");
+            Setting(web, "ExternalSignIn:Providers:0:Issuer", PartnersIssuer);
+            Setting(web, "ExternalSignIn:Providers:0:ClientId", "host-portal-identity");
+            Setting(web, "ExternalSignIn:Providers:0:ClientSecret", "partners-secret");
+            Setting(web, "ExternalSignIn:Providers:0:CreateAccounts", "true");
+            Setting(web, "ExternalSignIn:Providers:0:ClaimRoles:0:Value", "partner");
+            Setting(web, "ExternalSignIn:Providers:0:ClaimRoles:0:Roles:0", "system-a-user");
+            Setting(web, "ExternalSignIn:Providers:1:Name", "staff-sso");
+            Setting(web, "ExternalSignIn:Providers:1:DisplayName", "Staff single sign-on");
+            Setting(web, "ExternalSignIn:Providers:1:Issuer", StaffSsoIssuer);
+            Setting(web, "ExternalSignIn:Providers:1:ClientId", "host-portal-identity");
+            Setting(web, "ExternalSignIn:Providers:1:ClientSecret", "staff-sso-secret");
+            Setting(web, "ExternalSignIn:Providers:1:AutoLinkByVerifiedEmail", "true");
+            Setting(web, "Ldap:Enabled", "true");
+            Setting(web, "Ldap:Host", "ldap.test");
+            Setting(web, "Ldap:BaseDn", "dc=example,dc=org");
+            Setting(web, "Ldap:Security", "None");
+            Setting(web, "Ldap:GroupRoles:0:Group", "Portal Admins");
+            Setting(web, "Ldap:GroupRoles:0:Roles:0", "portal-admin");
+            Setting(web, "Ldap:GroupRoles:1:Group", "cn=staff,ou=groups,dc=example,dc=org");
+            Setting(web, "Ldap:GroupRoles:1:Roles:0", "system-a-user");
+            Setting(web, "Ldap:DefaultRoles:0", "leave-requests-user");
             web.UseEnvironment("Testing");
             Setting(web, "ConnectionStrings:identity", $"Data Source={Path.Combine(_dataDirectory, "identity.db")}");
             Setting(web, "Clients:HostPortal:ClientSecret", PortalClientSecret);
@@ -109,6 +160,8 @@ public sealed partial class PortalFixture : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
+        await Partners.DisposeAsync();
+        await StaffSso.DisposeAsync();
         await LeaveRequests.DisposeAsync();
         await SystemA.DisposeAsync();
         await Identity.DisposeAsync();
@@ -118,10 +171,26 @@ public sealed partial class PortalFixture : IAsyncLifetime
     public HttpClient IdentityClient() =>
         Identity.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = true });
 
-    /// <summary>Signs a user in with the authorization code flow and PKCE, as the host portal does, and returns the token response.</summary>
-    public async Task<JsonElement> SignInAsync(string userName, string password = "Passw0rd!")
+    /// <summary>A browser for the identity server: keeps cookies and sees https, as outside providers require.</summary>
+    public HttpClient IdentityBrowser() => Identity.CreateClient(new WebApplicationFactoryClientOptions
     {
-        var client = IdentityClient();
+        AllowAutoRedirect = false, HandleCookies = true, BaseAddress = new Uri(IdentityBrowserBase),
+    });
+
+    /// <summary>Signs a user in with the authorization code flow and PKCE, as the host portal does, and returns the token response.</summary>
+    public Task<JsonElement> SignInAsync(string userName, string password = "Passw0rd!") =>
+        SignInAsync(IdentityClient(), (client, loginUrl, page) => client.PostAsync(loginUrl, Form(page, new()
+        {
+            ["UserName"] = userName,
+            ["Password"] = password,
+        })));
+
+    /// <summary>
+    /// Runs the portal's sign-in in <paramref name="client"/>: authorize, then <paramref name="atLoginPage"/> does whatever
+    /// the person does on the login page, then the redirects back to the portal and the token request.
+    /// </summary>
+    public async Task<JsonElement> SignInAsync(HttpClient client, Func<HttpClient, string, string, Task<HttpResponseMessage>> atLoginPage)
+    {
         var verifier = Base64Url(RandomNumberGenerator.GetBytes(32));
         var challenge = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
 
@@ -135,19 +204,14 @@ public sealed partial class PortalFixture : IAsyncLifetime
         Assert.Contains("/account/login", loginUrl, StringComparison.OrdinalIgnoreCase);
 
         var loginPage = await client.GetStringAsync(loginUrl);
-        var antiforgery = AntiforgeryToken().Match(loginPage).Groups[1].Value;
-        var returnUrl = HttpUtility.HtmlDecode(ReturnUrlField().Match(loginPage).Groups[1].Value);
-        response = await client.PostAsync(loginUrl, new FormUrlEncodedContent(new Dictionary<string, string>
-        {
-            ["__RequestVerificationToken"] = antiforgery,
-            ["ReturnUrl"] = returnUrl,
-            ["UserName"] = userName,
-            ["Password"] = password,
-        }));
+        response = await atLoginPage(client, loginUrl, loginPage);
 
         // Login page -> authorize endpoint -> back to the portal with a code.
         for (var hops = 0; hops < 5 && !response.Headers.Location!.OriginalString.StartsWith(PortalRedirectUri, StringComparison.Ordinal); hops++)
+        {
+            Assert.True(response.Headers.Location is not null, $"Expected a redirect, got {(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
             response = await client.GetAsync(response.Headers.Location);
+        }
 
         var callback = HttpUtility.ParseQueryString(response.Headers.Location!.Query);
         Assert.Equal("test-state", callback["state"]);
@@ -158,7 +222,7 @@ public sealed partial class PortalFixture : IAsyncLifetime
             ["code"] = callback["code"]!,
             ["redirect_uri"] = PortalRedirectUri,
             ["code_verifier"] = verifier,
-        }, "host-portal", PortalClientSecret);
+        }, "host-portal", PortalClientSecret, baseAddress: client.BaseAddress);
     }
 
     public Task<JsonElement> ExchangeForSystemAAsync(string portalAccessToken) =>
@@ -178,12 +242,17 @@ public sealed partial class PortalFixture : IAsyncLifetime
         }, "host-portal", PortalClientSecret);
     }
 
-    public async Task<JsonElement> TokenRequestAsync(Dictionary<string, string> form, string clientId, string clientSecret, bool expectSuccess = true)
+    public async Task<JsonElement> TokenRequestAsync(Dictionary<string, string> form, string clientId, string clientSecret, bool expectSuccess = true,
+        Uri? baseAddress = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "/connect/token") { Content = new FormUrlEncodedContent(form) };
         request.Headers.Authorization = new AuthenticationHeaderValue("Basic",
             Convert.ToBase64String(Encoding.UTF8.GetBytes($"{Uri.EscapeDataString(clientId)}:{Uri.EscapeDataString(clientSecret)}")));
-        var response = await IdentityClient().SendAsync(request);
+        // The code's issuer is the address the browser used, so the token request goes to the same one.
+        var client = IdentityClient();
+        if (baseAddress is not null)
+            client.BaseAddress = baseAddress;
+        var response = await client.SendAsync(request);
         var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
         if (expectSuccess)
             Assert.True(response.IsSuccessStatusCode, body.ToString());
@@ -199,6 +268,110 @@ public sealed partial class PortalFixture : IAsyncLifetime
     }
 
     private static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+    /// <summary>The address of a page handler, keeping the page's own query (its return address).</summary>
+    public static string Handler(string pageUrl, string handler) =>
+        pageUrl + (pageUrl.Contains('?') ? '&' : '?') + "handler=" + handler;
+
+    /// <summary>A form post from a page, with its antiforgery token and return address, plus <paramref name="fields"/>.</summary>
+    public static FormUrlEncodedContent Form(string page, Dictionary<string, string> fields)
+    {
+        fields["__RequestVerificationToken"] = AntiforgeryToken().Match(page).Groups[1].Value;
+        var returnUrl = ReturnUrlField().Match(page);
+        if (returnUrl.Success)
+            fields["ReturnUrl"] = HttpUtility.HtmlDecode(returnUrl.Groups[1].Value);
+        return new FormUrlEncodedContent(fields);
+    }
+
+    /// <summary>
+    /// Signs in at an outside provider: picks <paramref name="mockUser"/> on its page, then delivers its answer to the
+    /// identity server's callback (a redirect or an auto-posting form), returning the identity server's response.
+    /// </summary>
+    public static async Task<HttpResponseMessage> AtOutsideProviderAsync(HttpClient browser, WebApplicationFactory<MockOidcEntryPoint> provider,
+        HttpResponseMessage redirectToProvider, string mockUser)
+    {
+        var authorize = redirectToProvider.Headers.Location!;
+        Assert.Equal(provider.Server.BaseAddress.Host, authorize.Host);
+        var fields = HttpUtility.ParseQueryString(authorize.Query);
+        var form = fields.AllKeys.ToDictionary(k => k!, k => fields[k]!);
+        form["mock_user"] = mockUser;
+        var providerClient = provider.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = provider.Server.BaseAddress });
+        var answer = await providerClient.PostAsync("/connect/authorize", new FormUrlEncodedContent(form));
+
+        if (answer.Headers.Location is { } back)
+            return await Redirected(await browser.GetAsync(back.PathAndQuery));
+
+        // response_mode=form_post: the provider's page posts the code to the callback.
+        var html = await answer.Content.ReadAsStringAsync();
+        var action = new Uri(HttpUtility.HtmlDecode(FormAction().Match(html).Groups[1].Value));
+        var inputs = HiddenInput().Matches(html).ToDictionary(m => HttpUtility.HtmlDecode(m.Groups[1].Value), m => HttpUtility.HtmlDecode(m.Groups[2].Value));
+        return await Redirected(await browser.PostAsync(action.PathAndQuery, new FormUrlEncodedContent(inputs)));
+
+        static async Task<HttpResponseMessage> Redirected(HttpResponseMessage response)
+        {
+            Assert.True(response.Headers.Location is not null,
+                $"The callback should redirect, but answered {(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
+            return response;
+        }
+    }
+
+    private static WebApplicationFactory<MockOidcEntryPoint> MockProvider(string issuer, string providerName, string title,
+        params (string Subject, string UserName, string Name, string Email, string Role)[] users)
+    {
+        var factory = new WebApplicationFactory<MockOidcEntryPoint>().WithWebHostBuilder(web =>
+        {
+            web.UseEnvironment("Testing");
+            Setting(web, "Issuer", issuer);
+            Setting(web, "Title", title);
+            Setting(web, "Clients:0:ClientId", "host-portal-identity");
+            Setting(web, "Clients:0:ClientSecret", $"{providerName}-secret");
+            Setting(web, "Clients:0:RedirectUris:0", $"{IdentityBrowserBase}/callback/login/{providerName}");
+            for (var i = 0; i < users.Length; i++)
+            {
+                Setting(web, $"Users:{i}:Subject", users[i].Subject);
+                Setting(web, $"Users:{i}:UserName", users[i].UserName);
+                Setting(web, $"Users:{i}:Name", users[i].Name);
+                Setting(web, $"Users:{i}:Email", users[i].Email);
+                Setting(web, $"Users:{i}:Roles:0", users[i].Role);
+            }
+        });
+        factory.Server.BaseAddress = new Uri(issuer);
+        return factory;
+    }
+
+    /// <summary>Sends the identity server's calls to the outside providers into their in-memory servers.</summary>
+    private sealed class RouteToTestServers(Dictionary<string, Microsoft.AspNetCore.TestHost.TestServer> servers) : DelegatingHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (servers.TryGetValue(request.RequestUri!.Host, out var server))
+                return new HttpMessageInvoker(server.CreateHandler()).SendAsync(request, cancellationToken);
+            return base.SendAsync(request, cancellationToken);
+        }
+    }
+
+    /// <summary>The company directory, as the identity server sees it through <see cref="ILdapDirectory"/>.</summary>
+    private sealed class FakeDirectory : ILdapDirectory
+    {
+        public Task<LdapAuthentication> AuthenticateAsync(string userName, string password, CancellationToken cancellationToken) =>
+            Task.FromResult((userName, password) switch
+            {
+                ("dave", "Directory1!") => new LdapAuthentication(new LdapPerson("uid=dave,ou=people,dc=example,dc=org",
+                    "5d1c3a7e-0000-4000-8000-00000000da7e", "dave", "Dave Director", "dave@host-portal.local",
+                    ["cn=Portal Admins,ou=groups,dc=example,dc=org", "cn=staff,ou=groups,dc=example,dc=org"])),
+                ("erin", "Directory1!") => new LdapAuthentication(new LdapPerson("uid=erin,ou=people,dc=example,dc=org",
+                    "5d1c3a7e-0000-4000-8000-0000000000e1", "erin", "Erin Engineer", "erin@host-portal.local",
+                    ["cn=staff,ou=groups,dc=example,dc=org"])),
+                ("offline", _) => new LdapAuthentication(null, Unavailable: true),
+                _ => LdapAuthentication.NoMatch,
+            });
+    }
+
+    [GeneratedRegex("<form[^>]*action=\"([^\"]+)\"")]
+    private static partial Regex FormAction();
+
+    [GeneratedRegex("<input type=\"hidden\" name=\"([^\"]+)\" value=\"([^\"]*)\"")]
+    private static partial Regex HiddenInput();
 
     [GeneratedRegex("name=\"__RequestVerificationToken\" type=\"hidden\" value=\"([^\"]+)\"")]
     private static partial Regex AntiforgeryToken();

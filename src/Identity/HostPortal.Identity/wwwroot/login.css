@@ -9,3 +9,15 @@ button { width: 100%; padding: .7rem; border: 0; border-radius: 8px; background:
 button:hover { background: #2448c4; }
 .error { background: #fde8e8; color: #9b1c1c; padding: .6rem .75rem; border-radius: 8px; }
 .demo { margin-top: 1.25rem; font-size: .85rem; color: #52606d; }
+h2 { margin: 0 0 .75rem; font-size: 1rem; color: #3e4c59; }
+button.secondary { background: #fff; color: #2f5bea; border: 1px solid #2f5bea; margin-top: .5rem; }
+button.secondary:hover { background: #eef2fd; }
+button.link { background: none; color: #52606d; width: auto; padding: 0; text-decoration: underline; }
+.divider { display: flex; align-items: center; gap: .75rem; color: #7b8794; font-size: .85rem; margin: 1.25rem 0 .5rem; }
+.divider::before, .divider::after { content: ""; flex: 1; border-top: 1px solid #e4e7eb; }
+.who { background: #f3f5f8; padding: .6rem .75rem; border-radius: 8px; margin-bottom: 1rem; }
+.ok { background: #e3f9e5; color: #1f5f2c; padding: .6rem .75rem; border-radius: 8px; }
+table { width: 100%; border-collapse: collapse; margin: .5rem 0 1rem; font-size: .9rem; }
+td, th { text-align: left; padding: .45rem .25rem; border-bottom: 1px solid #e4e7eb; vertical-align: middle; }
+td form button { width: auto; padding: .35rem .7rem; font-size: .85rem; }
+.card.wide { width: min(560px, 94vw); }

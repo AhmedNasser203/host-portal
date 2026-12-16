@@ -5,6 +5,9 @@ using HostPortal.Data;
 using HostPortal.Identity.Data;
 using HostPortal.Identity.Endpoints;
 using HostPortal.Identity.Users;
+using HostPortal.Identity.Users.External;
+using HostPortal.Identity.Users.Ldap;
+using OpenIddict.Client;
 using HostPortal.Logging;
 using HostPortal.ServiceDefaults;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -27,8 +30,42 @@ builder.Services.AddOptions<ClientsOptions>().Bind(builder.Configuration.GetSect
 builder.Services.AddHostedService<ClientSeeder>();
 builder.AddPortalAudit<IdentityDbContext>(SystemName);
 
+// Accounts live in the identity database. People prove who they are with the company directory (LDAP or Active
+// Directory), an outside OpenID Connect provider, or (demo only) a user from configuration; each way in is linked to
+// one account, so every system sees the same user id.
+builder.Services.AddScoped<AccountService>();
+builder.Services.AddScoped<IPortalUserStore, AccountUserStore>();
+builder.Services.AddScoped<PasswordSignIn>();
+
+var ldap = builder.Configuration.GetSection(LdapOptions.SectionName).Get<LdapOptions>() ?? new();
+builder.Services.AddOptions<LdapOptions>().Bind(builder.Configuration.GetSection(LdapOptions.SectionName));
+builder.Services.AddSingleton<ILdapDirectory, LdapDirectory>();
+builder.Services.AddScoped<LdapSignInSource>();
+if (ldap.Enabled)
+{
+    if (string.IsNullOrWhiteSpace(ldap.Host) || string.IsNullOrWhiteSpace(ldap.BaseDn))
+        throw new InvalidOperationException("Ldap:Enabled is true, so set Ldap:Host and Ldap:BaseDn.");
+    if (ldap.Security == LdapSecurity.None && !isLocal)
+        throw new InvalidOperationException("Ldap:Security None sends passwords in clear text; use Ldaps or StartTls outside Development.");
+    // Registered first, so a directory user wins over a demo user with the same name.
+    builder.Services.AddScoped<IPasswordSignInSource>(services => services.GetRequiredService<LdapSignInSource>());
+}
+
 builder.Services.AddOptions<UserStoreOptions>().Bind(builder.Configuration.GetSection(UserStoreOptions.SectionName));
-builder.Services.AddSingleton<IPortalUserStore, ConfiguredUserStore>();
+if (builder.Configuration.GetSection(UserStoreOptions.SectionName).Get<UserStoreOptions>()?.Users.Count > 0)
+    builder.Services.AddSingleton<IPasswordSignInSource, ConfiguredUserSource>();
+
+var external = builder.Configuration.GetSection(ExternalSignInOptions.SectionName).Get<ExternalSignInOptions>() ?? new();
+builder.Services.AddOptions<ExternalSignInOptions>().Bind(builder.Configuration.GetSection(ExternalSignInOptions.SectionName));
+foreach (var provider in external.Providers)
+{
+    if (!ExternalProviderOptions.IsValidName(provider.Name) || external.Providers.Count(p => p.Name == provider.Name) > 1)
+        throw new InvalidOperationException($"ExternalSignIn: provider name '{provider.Name}' must be unique, lower-case letters, digits and dashes.");
+    if (provider.Name is LdapOptions.ProviderName or ConfiguredUserSource.ProviderName)
+        throw new InvalidOperationException($"ExternalSignIn: '{provider.Name}' is reserved.");
+    if (!Uri.TryCreate(provider.Issuer, UriKind.Absolute, out var issuer) || (issuer.Scheme != Uri.UriSchemeHttps && !isLocal))
+        throw new InvalidOperationException($"ExternalSignIn: provider '{provider.Name}' needs an https Issuer.");
+}
 
 // The SSO session: once signed in here, every portal client gets tokens without asking for the password again.
 builder.Services.AddAuthentication(ConnectEndpoints.SessionScheme)
@@ -41,11 +78,35 @@ builder.Services.AddAuthentication(ConnectEndpoints.SessionScheme)
         options.Cookie.SecurePolicy = isLocal ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
         options.ExpireTimeSpan = TimeSpan.FromHours(8);
         options.SlidingExpiration = true;
+    })
+    .AddCookie(AccountSession.PendingScheme, options =>
+    {
+        options.Cookie.Name = "hp.identity.link";
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SameSite = SameSiteMode.Lax;
+        options.Cookie.SecurePolicy = isLocal ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
+        options.ExpireTimeSpan = TimeSpan.FromMinutes(10);
+        options.SlidingExpiration = false;
     });
 builder.Services.AddAuthorization();
 builder.Services.AddRazorPages();
 
-builder.Services.AddOpenIddict()
+// The identity server's own keys: they sign and encrypt tokens, and the state it sends to outside providers.
+X509Certificate2? signingCertificate = null, encryptionCertificate = null;
+var signing = builder.Configuration["Identity:SigningCertificate:Path"];
+if (!string.IsNullOrEmpty(signing))
+{
+    signingCertificate = X509CertificateLoader.LoadPkcs12FromFile(signing, builder.Configuration["Identity:SigningCertificate:Password"]);
+    encryptionCertificate = X509CertificateLoader.LoadPkcs12FromFile(builder.Configuration["Identity:EncryptionCertificate:Path"]!,
+        builder.Configuration["Identity:EncryptionCertificate:Password"]);
+}
+else if (!isLocal)
+{
+    throw new InvalidOperationException("Configure Identity:SigningCertificate and Identity:EncryptionCertificate outside Development.");
+}
+
+var openIddict = builder.Services.AddOpenIddict();
+openIddict
     .AddCore(options => options.UseEntityFrameworkCore().UseDbContext<IdentityDbContext>())
     .AddServer(options =>
     {
@@ -77,24 +138,11 @@ builder.Services.AddOpenIddict()
         // Access tokens are signed JWTs, not encrypted, so any system can validate them with standard JWT bearer.
         options.DisableAccessTokenEncryption();
 
-        var signing = builder.Configuration["Identity:SigningCertificate:Path"];
-        if (!string.IsNullOrEmpty(signing))
-        {
-            options.AddSigningCertificate(X509CertificateLoader.LoadPkcs12FromFile(
-                signing, builder.Configuration["Identity:SigningCertificate:Password"]));
-            options.AddEncryptionCertificate(X509CertificateLoader.LoadPkcs12FromFile(
-                builder.Configuration["Identity:EncryptionCertificate:Path"]!,
-                builder.Configuration["Identity:EncryptionCertificate:Password"]));
-        }
-        else if (isLocal)
-        {
+        if (signingCertificate is not null)
+            options.AddSigningCertificate(signingCertificate).AddEncryptionCertificate(encryptionCertificate!);
+        else
             // New keys on every start: tokens from before a restart stop working, which is fine on a laptop.
             options.AddEphemeralSigningKey().AddEphemeralEncryptionKey();
-        }
-        else
-        {
-            throw new InvalidOperationException("Configure Identity:SigningCertificate and Identity:EncryptionCertificate outside Development.");
-        }
 
         var aspNetCore = options.UseAspNetCore()
             .EnableAuthorizationEndpointPassthrough()
@@ -105,6 +153,40 @@ builder.Services.AddOpenIddict()
         if (isLocal)
             aspNetCore.DisableTransportSecurityRequirement();
     });
+
+// The identity server is itself a client of each outside provider (authorization code flow with PKCE).
+if (external.Providers.Count > 0)
+{
+    openIddict.AddClient(options =>
+    {
+        options.AllowAuthorizationCodeFlow();
+        if (signingCertificate is not null)
+            options.AddSigningCertificate(signingCertificate).AddEncryptionCertificate(encryptionCertificate!);
+        else
+            options.AddEphemeralSigningKey().AddEphemeralEncryptionKey();
+
+        var aspNetCore = options.UseAspNetCore().EnableRedirectionEndpointPassthrough();
+        if (isLocal)
+            aspNetCore.DisableTransportSecurityRequirement();
+        options.UseSystemNetHttp();
+
+        foreach (var provider in external.Providers)
+        {
+            var registration = new OpenIddictClientRegistration
+            {
+                Issuer = new Uri(provider.Issuer, UriKind.Absolute),
+                ProviderName = provider.Name,
+                ProviderDisplayName = provider.DisplayName,
+                ClientId = provider.ClientId,
+                ClientSecret = provider.ClientSecret,
+                RedirectUri = new Uri($"callback/login/{provider.Name}", UriKind.Relative),
+            };
+            foreach (var scope in provider.Scopes)
+                registration.Scopes.Add(scope);
+            options.AddRegistration(registration);
+        }
+    });
+}
 
 var app = builder.Build();
 
@@ -119,6 +201,7 @@ app.UsePortalUserLogContext();
 
 app.MapRazorPages();
 app.MapConnectEndpoints();
+app.MapExternalSignInEndpoints();
 app.MapPortalHealthEndpoints();
 app.MapGet("/", () => Results.Text("Host portal identity server. Discovery: /.well-known/openid-configuration"));
 

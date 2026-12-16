@@ -1,5 +1,40 @@
 {
-  "//": "Demo users for the compose run only, mounted as appsettings.Compose.json. Real deployments use the company directory.",
+  "//": "Identity settings for the compose run, mounted as appsettings.Compose.json. Secrets come from the environment.",
+  "Ldap": {
+    "Enabled": true,
+    "DisplayName": "Company account",
+    "Host": "ldap",
+    "Port": 1636,
+    "Security": "Ldaps",
+    "BindDn": "cn=admin,dc=host-portal,dc=local",
+    "BaseDn": "ou=people,dc=host-portal,dc=local",
+    "UserFilter": "(&(objectClass=inetOrgPerson)(uid={0}))",
+    "IdAttribute": "entryUUID",
+    "UserNameAttribute": "uid",
+    "DisplayNameAttribute": "displayName",
+    "EmailAttribute": "mail",
+    "GroupSearchBase": "ou=groups,dc=host-portal,dc=local",
+    "GroupFilter": "(&(objectClass=groupOfNames)(member={0}))",
+    "GroupRoles": [
+      { "Group": "Portal Admins", "Roles": [ "portal-admin" ] },
+      { "Group": "Staff", "Roles": [ "system-a-user", "system-b-user", "leave-requests-user" ] },
+      { "Group": "Approvers", "Roles": [ "leave-requests-approver" ] }
+    ]
+  },
+  "ExternalSignIn": {
+    "Providers": [
+      {
+        "Name": "partners",
+        "DisplayName": "Partner sign-in",
+        "Issuer": "https://idp.localhost:7300/",
+        "ClientId": "host-portal-identity",
+        "Scopes": [ "profile", "email", "roles" ],
+        "CreateAccounts": true,
+        "ClaimRoles": [ { "Value": "partner", "Roles": [ "system-a-user" ] } ]
+      }
+    ]
+  },
+  "//users": "Demo users, kept so the older demo sign-ins still work. Real people come from the directory or a provider.",
   "Users": {
     "Users": [
       {

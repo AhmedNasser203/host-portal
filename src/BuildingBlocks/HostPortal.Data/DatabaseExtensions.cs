@@ -59,7 +59,7 @@ public sealed record PortalDatabaseInfo(DatabaseProvider Provider);
 /// <summary>
 /// Brings the schema up to date before the app takes requests. PostgreSQL databases run their migrations, so an
 /// upgrade keeps the data; a context without migrations (the demo systems) has its tables created if missing.
-/// SQLite files are created if missing.
+/// SQLite files are created if missing, and gain the tables a newer version added.
 /// </summary>
 internal sealed class DatabaseInitializer<TContext>(IServiceScopeFactory scopeFactory, ILogger<DatabaseInitializer<TContext>> logger)
     : IHostedService where TContext : DbContext
@@ -75,9 +75,32 @@ internal sealed class DatabaseInitializer<TContext>(IServiceScopeFactory scopeFa
             logger.LogInformation("Bringing {Context} up to date", typeof(TContext).Name);
             await database.MigrateAsync(cancellationToken);
         }
-        else
+        else if (!await database.EnsureCreatedAsync(cancellationToken) && database.IsSqlite())
         {
-            await database.EnsureCreatedAsync(cancellationToken);
+            // A SQLite file from an older version: add the tables and indexes that are new since, keeping the data.
+            // A changed column still needs the file deleted; SQLite is for laptops and tests only.
+            await AddMissingSqliteTablesAsync(database, cancellationToken);
+        }
+    }
+
+    private static async Task AddMissingSqliteTablesAsync(Microsoft.EntityFrameworkCore.Infrastructure.DatabaseFacade database,
+        CancellationToken cancellationToken)
+    {
+        var script = database.GenerateCreateScript()
+            .Replace("CREATE TABLE \"", "CREATE TABLE IF NOT EXISTS \"", StringComparison.Ordinal)
+            .Replace("CREATE UNIQUE INDEX \"", "CREATE UNIQUE INDEX IF NOT EXISTS \"", StringComparison.Ordinal)
+            .Replace("CREATE INDEX \"", "CREATE INDEX IF NOT EXISTS \"", StringComparison.Ordinal);
+        var connection = database.GetDbConnection();
+        await database.OpenConnectionAsync(cancellationToken);
+        try
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = script;
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+        finally
+        {
+            await database.CloseConnectionAsync();
         }
     }
 

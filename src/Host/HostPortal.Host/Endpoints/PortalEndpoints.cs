@@ -31,6 +31,12 @@ public static class PortalEndpoints
             return Results.SignOut(new AuthenticationProperties { RedirectUri = "/" }, [PortalAuthSchemes.Cookie, PortalAuthSchemes.Oidc]);
         }).RequireAuthorization();
 
+        // The identity server's page where people see, link and remove the ways they sign in.
+        endpoints.MapGet("/account/sign-ins", (IConfiguration configuration) =>
+            Uri.TryCreate(configuration["Identity:Authority"], UriKind.Absolute, out var authority)
+                ? Results.Redirect(new Uri(authority, "account/links").ToString())
+                : Results.NotFound()).RequireAuthorization();
+
         // Lets the shell find out whether to send the user to sign in, without a failing request in the console.
         endpoints.MapGet("/api/session", (HttpContext context) => new { signedIn = context.User.Identity?.IsAuthenticated == true })
             .AllowAnonymous();

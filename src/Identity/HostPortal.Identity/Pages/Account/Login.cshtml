@@ -21,16 +21,38 @@
         <p class="error" role="alert">@Model.ErrorMessage</p>
     }
 
-    <form method="post">
-        <input type="hidden" asp-for="ReturnUrl" />
-        <label>User name
-            <input asp-for="UserName" autocomplete="username" autofocus required />
-        </label>
-        <label>Password
-            <input asp-for="Password" type="password" autocomplete="current-password" required />
-        </label>
-        <button type="submit">Sign in</button>
-    </form>
+    @if (Model.ShowPasswordForm)
+    {
+        <form method="post">
+            <h2>@Model.PasswordTitle</h2>
+            <input type="hidden" asp-for="ReturnUrl" />
+            <label>User name
+                <input asp-for="UserName" autocomplete="username" autofocus required />
+            </label>
+            <label>Password
+                <input asp-for="Password" type="password" autocomplete="current-password" required />
+            </label>
+            <button type="submit">Sign in</button>
+        </form>
+    }
+
+    @if (Model.Providers.Count > 0)
+    {
+        <div class="external">
+            @if (Model.ShowPasswordForm)
+            {
+                <p class="divider"><span>or</span></p>
+            }
+            @foreach (var provider in Model.Providers)
+            {
+                <form method="post" asp-page-handler="External">
+                    <input type="hidden" asp-for="ReturnUrl" />
+                    <input type="hidden" name="provider" value="@provider.Name" />
+                    <button type="submit" class="secondary">Sign in with @provider.DisplayName</button>
+                </form>
+            }
+        </div>
+    }
 
     @if (Model.ShowDemoUsers)
     {

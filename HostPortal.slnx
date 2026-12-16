@@ -33,5 +33,6 @@
   </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/HostPortal.DevCertificates/HostPortal.DevCertificates.csproj" />
+    <Project Path="tools/HostPortal.MockOidc/HostPortal.MockOidc.csproj" />
   </Folder>
 </Solution>

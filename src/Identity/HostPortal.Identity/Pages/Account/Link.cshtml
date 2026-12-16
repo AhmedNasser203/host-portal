@@ -1,0 +1,57 @@
+@page "/account/link"
+@model HostPortal.Identity.Pages.Account.LinkModel
+@{
+    Layout = null;
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Link your sign-in · Host portal</title>
+    <link rel="stylesheet" href="~/login.css" />
+</head>
+<body>
+<main class="card">
+    <h1>First time here?</h1>
+    <p class="who">You signed in with <strong>@Model.Provider.DisplayName</strong> as
+        <strong>@Model.Pending.DisplayName</strong>@(Model.Pending.Email is null ? "" : $" ({Model.Pending.Email})").</p>
+
+    @if (!string.IsNullOrEmpty(Model.ErrorMessage))
+    {
+        <p class="error" role="alert">@Model.ErrorMessage</p>
+    }
+
+    @if (Model.CanLinkWithPassword)
+    {
+        <form method="post" asp-page-handler="Link">
+            <h2>I already have a portal account</h2>
+            <p class="hint">Sign in to it once, and next time @Model.Provider.DisplayName takes you straight in.</p>
+            <label>User name
+                <input asp-for="UserName" autocomplete="username" required />
+            </label>
+            <label>Password
+                <input asp-for="Password" type="password" autocomplete="current-password" required />
+            </label>
+            <button type="submit">Link and sign in</button>
+        </form>
+    }
+
+    @if (Model.Provider.CreateAccounts)
+    {
+        <form method="post" asp-page-handler="Create">
+            <p class="divider"><span>or</span></p>
+            <button type="submit" class="secondary">Continue as a new user</button>
+        </form>
+    }
+    else if (!Model.CanLinkWithPassword)
+    {
+        <p class="hint">There is no portal account for you yet. Please ask a portal administrator.</p>
+    }
+
+    <form method="post" asp-page-handler="Cancel">
+        <p><button type="submit" class="link">Cancel</button></p>
+    </form>
+</main>
+</body>
+</html>

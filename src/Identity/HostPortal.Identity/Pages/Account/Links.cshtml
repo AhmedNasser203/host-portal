@@ -1,0 +1,80 @@
+@page "/account/links"
+@model HostPortal.Identity.Pages.Account.LinksModel
+@{
+    Layout = null;
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>How you sign in · Host portal</title>
+    <link rel="stylesheet" href="~/login.css" />
+</head>
+<body>
+<main class="card wide">
+    <h1>How you sign in</h1>
+    <p class="hint">Signed in as <strong>@Model.Account.DisplayName</strong>. Every way below opens the same portal account.</p>
+
+    @if (Model.Message is not null)
+    {
+        <p class="ok" role="status">@Model.Message</p>
+    }
+    @if ((Model.ErrorMessage ?? Model.ResultError) is { } error)
+    {
+        <p class="error" role="alert">@error</p>
+    }
+
+    <table>
+        <thead><tr><th>Sign in with</th><th>As</th><th>Last used</th><th></th></tr></thead>
+        <tbody>
+        @foreach (var login in Model.Account.Logins.OrderBy(l => l.LinkedAtUtc))
+        {
+            <tr>
+                <td>@Model.ProviderName(login.Provider)</td>
+                <td>@login.ProviderUserName</td>
+                <td>@(login.LastUsedAtUtc?.ToString("yyyy-MM-dd HH:mm 'UTC'") ?? "never")</td>
+                <td>
+                    @if (Model.Account.Logins.Count > 1)
+                    {
+                        <form method="post" asp-page-handler="Unlink">
+                            <input type="hidden" name="provider" value="@login.Provider" />
+                            <input type="hidden" name="providerKey" value="@login.ProviderKey" />
+                            <button type="submit" class="secondary">Remove</button>
+                        </form>
+                    }
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+
+    @foreach (var provider in Model.LinkableProviders)
+    {
+        <form method="post" asp-page-handler="LinkExternal">
+            <input type="hidden" name="provider" value="@provider.Name" />
+            <button type="submit" class="secondary">Link @provider.DisplayName</button>
+        </form>
+    }
+
+    @if (Model.CanLinkDirectory)
+    {
+        <form method="post" asp-page-handler="LinkDirectory">
+            <p class="divider"><span>Link your @Model.DirectoryName</span></p>
+            <label>User name
+                <input asp-for="UserName" autocomplete="username" required />
+            </label>
+            <label>Password
+                <input asp-for="Password" type="password" autocomplete="current-password" required />
+            </label>
+            <button type="submit" class="secondary">Link @Model.DirectoryName</button>
+        </form>
+    }
+
+    @if (Model.PortalUrl is not null)
+    {
+        <p><a href="@Model.PortalUrl">Back to the portal</a></p>
+    }
+</main>
+</body>
+</html>

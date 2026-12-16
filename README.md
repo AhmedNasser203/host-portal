@@ -20,7 +20,7 @@ flowchart LR
 
 | Path | What it is |
 | --- | --- |
-| `src/Identity/HostPortal.Identity` | Identity server built on **OpenIddict** (open source, no licence needed). Authorization code + PKCE, refresh tokens, client credentials and RFC 8693 token exchange. Login page, seeded clients and demo users. |
+| `src/Identity/HostPortal.Identity` | Identity server built on **OpenIddict** (open source, no licence needed). Authorization code + PKCE, refresh tokens, client credentials and RFC 8693 token exchange. Login page, seeded clients, portal accounts, staff sign-in with the company directory (Active Directory or LDAP), outside OpenID Connect providers for people outside the company, and account linking. |
 | `src/Host/HostPortal.Host` | The host portal. Backend-for-frontend: the browser only holds an HTTP-only cookie, tokens stay on the server. Serves the shell (the fixed frame: menu, notifications bell, toasts, theme), which loads each system as a federated module or in an iframe, the YARP gateway at `/systems/{id}/…`, the central audit store and the SignalR notification hub. |
 | `src/Systems/SystemA.Api` | Example of a modern system that trusts the identity server directly (JWT bearer). |
 | `src/Systems/SystemB.Legacy` | Example of a legacy system with its own users and login form. The gateway's signed headers are translated into its own session. |
@@ -30,6 +30,9 @@ flowchart LR
 | `docs/ARCHITECTURE.md` | Diagrams of how the code fits together and how each request flows. |
 | `src/BuildingBlocks/*` | The shared libraries, packaged as NuGet packages (see below). |
 | `src/AppHost/HostPortal.AppHost` | .NET Aspire app host: runs everything plus Redis, with the dashboard for logs, traces and metrics. |
+| `tools/HostPortal.DevCertificates` | Makes the certificates for the container run. |
+| `tools/HostPortal.MockOidc` | A small OpenID Connect provider that plays an outside identity provider in the tests and the container demo. |
+| `deploy/` | The Dockerfile, the container settings, and the demo directory's users (`deploy/ldap/directory.ldif`). |
 | `tests/` | Unit tests and in-memory integration tests (sign-in, token exchange, System A, Leave requests). |
 
 ## Shared libraries
@@ -152,8 +155,15 @@ docker compose cp host:/certs/ca.crt ./portal-ca.crt
 # then add portal-ca.crt to your browser's or system's trusted roots
 ```
 
-The demo users from Development also exist here (`deploy/settings/identity.json`, password `Passw0rd!`); remove
-that file for anything but a demo.
+Three ways to sign in are set up, all with the password `Passw0rd!`:
+
+- **Company account** (the demo directory, `ldap` service): `dave` (portal admin and staff), `erin` (staff and
+  approver), `frank` (staff). Their roles come from their groups in `deploy/ldap/directory.ldif`.
+- **Partner sign-in** (the demo outside provider, `partner-idp` at https://idp.localhost:7300): pick Pat Partner or
+  Sam Supplier on its page. The first time, the portal asks whether to link an existing account or start a new one.
+- The demo users from Development (`alice`, `bob`, `carol` in `deploy/settings/identity.json`).
+
+Remove the demo directory, the demo provider and the demo users for anything but a demo; see "Company sign-in".
 
 One `deploy/Dockerfile` builds every app; it takes the project with `PROJECT` and `ASSEMBLY` build arguments, so a
 pipeline can build the images without Compose. Behind a proxy that inspects TLS, give the build the proxy's CA as
@@ -198,6 +208,82 @@ dotnet ef migrations add <Name> -p src/Host/HostPortal.Host -o AuditStore/Migrat
 | `ConnectionStrings:redis` | Cache and SignalR backplane |
 | `Gateway:KnownNetworks` / `Gateway:KnownProxies` | Where forwarded headers are trusted from (the gateway's network) |
 | `Clients:*`, `ServiceClient:ClientSecret`, `Portal:Systems:<id>:*` | Client secrets, system addresses, System B's shared secret and System C's API key |
+| `Ldap:*`, `ExternalSignIn:Providers:*` | The company directory and outside identity providers; see "Company sign-in" |
+
+## Company sign-in
+
+People sign in to the identity server, never to the portal itself, so every system gets the same single sign-on
+whichever way they came in. Each person has one **portal account** in the identity server's database; their
+**sign-ins** (the directory, an outside provider, a demo user) are linked to it. The account's id is the `sub` in
+every token, so it stays the same however they sign in, and their roles are the roles of all their linked sign-ins,
+refreshed each time they sign in.
+
+### Staff: Active Directory or LDAP
+
+```json
+"Ldap": {
+  "Enabled": true,
+  "DisplayName": "Company account",
+  "Host": "dc1.corp.example", "Port": 636, "Security": "Ldaps",
+  "BindDn": "CN=svc-portal,OU=Service Accounts,DC=corp,DC=example",
+  "BindPassword": "(from the secret store)",
+  "BaseDn": "OU=Staff,DC=corp,DC=example",
+  "GroupRoles": [
+    { "Group": "Portal Admins", "Roles": [ "portal-admin" ] },
+    { "Group": "CN=Finance,OU=Groups,DC=corp,DC=example", "Roles": [ "system-a-user" ] }
+  ],
+  "DefaultRoles": [ "leave-requests-user" ]
+}
+```
+
+The defaults fit Active Directory: users are found by `sAMAccountName`, the account is tied to the stable
+`objectGUID`, and groups come from `memberOf`. For OpenLDAP set `UserFilter` (for example
+`(&(objectClass=inetOrgPerson)(uid={0}))`), `IdAttribute` `entryUUID`, `UserNameAttribute` `uid`, and, without the
+`memberOf` overlay, `GroupSearchBase` and `GroupFilter` (`(&(objectClass=groupOfNames)(member={0}))`), as
+`deploy/settings/identity.json` does. A group in `GroupRoles` is either a full DN or just its CN.
+
+The identity server signs in the usual two-step way: the service account (`BindDn`, read-only is enough) finds
+exactly one user, then a second connection binds as that user with the password they typed. The typed user name is
+escaped before it goes into the search filter, an empty password is refused before it reaches the directory (LDAP
+would accept it as an anonymous bind), and the server's certificate must be valid. `Security` is `Ldaps` or
+`StartTls`; `None` sends passwords in clear text and is refused outside Development. If the directory cannot be
+reached, people see that, not "wrong password". The first time someone signs in, an account is made for them
+(`CreateAccounts`, on by default).
+
+### Outside users: OpenID Connect providers
+
+```json
+"ExternalSignIn": {
+  "Providers": [
+    {
+      "Name": "partners", "DisplayName": "Partner sign-in",
+      "Issuer": "https://login.partner.example/",
+      "ClientId": "host-portal", "ClientSecret": "(from the secret store)",
+      "CreateAccounts": true,
+      "ClaimRoles": [ { "Value": "partner", "Roles": [ "system-a-user" ] } ]
+    }
+  ]
+}
+```
+
+Each provider gets a "Sign in with …" button on the login page. Register
+`https://<identity server>/callback/login/<Name>` as the redirect address at the provider. The identity server
+(OpenIddict's client) uses the code flow with PKCE, reads the provider's discovery document, and validates its
+tokens; `ClaimRoles` maps values of the provider's `RoleClaim` (default `roles`) to portal roles, and
+`DefaultRoles` are added for everyone from that provider.
+
+The first time someone comes from a provider, nothing is assumed: they either sign in to an account they already
+have (which links the two) or, if `CreateAccounts` is on, continue as a new user. For a provider you trust to check
+email addresses, `AutoLinkByVerifiedEmail` links them straight away to the one active account with that verified
+email; if two accounts share the address, the person is asked instead.
+
+### Linking and unlinking
+
+Under **Sign-in methods** in the portal's top bar (`/account/links` on the identity server) people see how they sign
+in, link the directory or another provider, and remove one; the last one cannot be removed. A sign-in belongs to one
+account only. Every account creation, link, unlink and sign-in, successful or not, is an audit event
+(`account.created`, `account.linked`, `account.unlinked`, `user.sign_in`) with the source and, for failures, the
+reason.
 
 ## Adding a new system
 
@@ -278,6 +364,8 @@ End-to-end tests drive a real browser against the running portal (start it as ab
 cd src/Frontend
 npx playwright install chromium     # once
 PORTAL_URL=https://localhost:7000 npm run e2e
+# against the container run, with the demo directory and partner provider:
+COMPANY_SIGNIN=1 PORTAL_URL=https://portal.localhost:7000 NODE_EXTRA_CA_CERTS=./portal-ca.crt npm run e2e
 ```
 
 - **Unit tests**: results and paging, header signing (tampering, replay, wrong system), the API key and signed-header
@@ -287,6 +375,13 @@ PORTAL_URL=https://localhost:7000 npm run e2e
   and a service client that may not exchange user tokens. The Leave requests tests sign real users in, exchange their
   tokens as the gateway does, and check the request, approval and notification flow and its rules (field errors,
   overlapping dates, balance, approvers only, no self-approval, portal token and missing role refused).
+- **Company sign-in tests** run real OpenID Connect providers in memory beside the identity server: staff sign in
+  with the directory and get roles from their groups, a wrong password and a directory outage are told apart, a
+  partner starts a new account and keeps it next time, another links an existing account by signing in to it, a
+  provider trusted for verified emails links automatically, and people link and remove sign-ins on their account
+  page but keep the last one, with audit events. Unit tests cover filter escaping, group and claim mapping, the
+  account rules (create, link, one account per sign-in, refreshed roles, switched-off accounts) and SQLite files
+  gaining new tables.
 - **Production setup tests**: the PostgreSQL migrations match the identity and portal models, the database engine
   and its errors come from configuration, cookie keys must be stored and encrypted outside Development and are read
   back after a restart, forwarded headers are trusted only from known networks, and HSTS is sent outside Development.
@@ -295,7 +390,8 @@ PORTAL_URL=https://localhost:7000 npm run e2e
 - **End-to-end tests** (Playwright): Leave requests mounted as a federated module sharing the shell's React, its
   tabs in the address with back and deep links, its toast and the server's live notification, the theme reaching
   the module and the iframes, System B's resize, toast and link to another system through the bridge, System A as a
-  plain iframe, and a user seeing only their own systems.
+  plain iframe, and a user seeing only their own systems. With `COMPANY_SIGNIN=1` against the container run, they
+  also sign in with the demo directory (and a wrong password) and with the demo partner provider.
 
 ## Before production
 
@@ -304,8 +400,8 @@ PORTAL_URL=https://localhost:7000 npm run e2e
   the container demo's `deploy/settings/identity.json`.
 - Give the identity server real signing and encryption certificates (`Identity:SigningCertificate`,
   `Identity:EncryptionCertificate`); it refuses to start without them outside Development.
-- Replace the demo user store (`IPortalUserStore`) with your directory (Active Directory, a database, or an
-  external identity provider federated into OpenIddict).
+- Point `Ldap:*` at your directory with a read-only service account over LDAPS, register your outside providers
+  under `ExternalSignIn`, and remove the demo users (`Users`), the demo directory and the demo provider.
 - Run on PostgreSQL (`Database:Provider=PostgreSql`, see "Running in containers"), with backups, and Redis for
   caching and as the SignalR backplane when you run more than one host instance.
 - Use certificates from your own CA or a public one instead of the generated ones, and keep their passwords and

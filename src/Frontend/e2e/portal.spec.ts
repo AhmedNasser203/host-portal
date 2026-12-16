@@ -6,7 +6,7 @@ async function signIn(page: Page, user: string, hash = "") {
   await page.goto("/" + hash);
   await page.getByLabel(/user ?name/i).fill(user);
   await page.getByLabel(/password/i).fill(password);
-  await page.getByRole("button", { name: /sign in/i }).click();
+  await page.getByRole("button", { name: /^sign in$/i }).click();
   await expect(page.getByTestId("user-name")).not.toHaveText("");
 }
 
