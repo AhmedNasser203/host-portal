@@ -1,0 +1,19 @@
+{
+  "name": "@host-portal/shell",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The portal shell: the fixed frame around every system. Builds into the host's wwwroot.",
+  "scripts": {
+    "build": "vite build",
+    "watch": "vite build --watch",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@host-portal/portal-sdk": "^1.0.0",
+    "@microsoft/signalr": "^11.0.0",
+    "@module-federation/runtime": "^2.9.7",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
+}

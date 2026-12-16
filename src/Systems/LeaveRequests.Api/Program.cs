@@ -43,13 +43,22 @@ using (var scope = app.Services.CreateScope())
 
 app.UsePortalForwardedHeaders();
 app.UsePortalDefaults();
+// The UI (built from src/Frontend/apps/leave-requests): remoteEntry.js for the shell and index.html for a page of its
+// own. Hashed files under /assets never change; the rest is revalidated so a new build is picked up at once.
 app.UseDefaultFiles();
-app.UseStaticFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = context => context.Context.Response.Headers.CacheControl =
+        context.Context.Request.Path.StartsWithSegments("/assets") ? "public, max-age=31536000, immutable" : "no-cache",
+});
 app.UseAuthentication();
 app.UseAuthorization();
 app.UsePortalUserLogContext();
 
 app.MapLeaveEndpoints();
 app.MapPortalHealthEndpoints();
+// Deep links such as /approvals load the page, which picks the tab from the path.
+app.MapFallback("api/{**path}", () => Results.NotFound());
+app.MapFallbackToFile("{*path:nonfile}", "index.html").AllowAnonymous();
 
 app.Run();

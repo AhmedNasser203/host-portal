@@ -15,6 +15,7 @@ Contents
 7. [The demo system end to end: a leave request](#7-the-demo-system-end-to-end-a-leave-request)
 8. [The shared libraries at work](#8-the-shared-libraries-at-work)
 9. [Running it: Aspire and ports](#9-running-it-aspire-and-ports)
+10. [Micro-frontends: modules and the iframe bridge](#10-micro-frontends-modules-and-the-iframe-bridge)
 
 ---
 
@@ -28,7 +29,7 @@ to store audit events and push notifications.
 ```mermaid
 flowchart LR
     subgraph Browser
-        Shell["Shell page<br/>menu, bell, iframe"]
+        Shell["Shell (React)<br/>menu, bell, toasts,<br/>federated modules and iframes"]
     end
 
     subgraph Host["Host portal (HostPortal.Host)"]
@@ -160,22 +161,25 @@ Files: `src/Host/HostPortal.Host/Auth/AuthenticationSetup.cs`, `Auth/CookieToken
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Br as Shell (app.js)
+    participant Br as Shell (src/Frontend/apps/shell)
     participant H as Host portal
     participant Cache as HybridCache
     participant Hub as SignalR hub
 
-    Br->>H: GET /api/me
-    H-->>Br: id, name, roles
+    Br->>H: GET /api/session (anonymous)
+    alt not signed in
+        H-->>Br: signedIn false
+        Note over Br: go to /account/login?returnUrl=/#/{system}/{path}
+    end
     Br->>H: GET /api/manifest
     H->>Cache: this user's menu
     alt not cached
         H->>H: keep the systems whose RequiredRole the user has
         H->>Cache: store, tagged with the user (signing out clears it)
     end
-    H-->>Br: systems: id, name, icon, url /systems/{id}/
-    Br->>Hub: connect /hubs/notifications (cookie)
-    Note over Br: clicking a menu item loads /systems/{id}/<br/>in the iframe, on the portal's own origin
+    H-->>Br: user, and systems: id, name, icon, basePath /systems/{id},<br/>frontend { type, remoteEntryUrl, remoteName, exposedModule }
+    Br->>Hub: connect /hubs/notifications (cookie), once the manifest is in
+    Note over Br: clicking a menu item sets #/{id}/{path}; the shell mounts<br/>the system's module or shows it in an iframe (section 10)
 ```
 
 The menu is built from `Portal:Systems` in `src/Host/HostPortal.Host/appsettings.json`. Adding a system there adds
@@ -364,7 +368,8 @@ Rules, all returned as ProblemDetails with a code:
 | Unknown request | 404 `LEAVE.NOT_FOUND` |
 
 Files: `src/Systems/LeaveRequests.Api/Application/LeaveService.cs` (rules), `LeaveEndpoints.cs` (API,
-notifications, cache), `Program.cs` (the five onboarding steps), `wwwroot/` (the page shown in the shell).
+notifications, cache), `Program.cs` (the five onboarding steps), and the user interface in `src/Frontend/apps/leave-requests`, built
+into `wwwroot/` and mounted by the shell as a federated module (section 10).
 
 ## 8. The shared libraries at work
 
@@ -478,3 +483,128 @@ flowchart TB
     Id -. "Audit__CentralStoreUrl" .-> Host
     Host & A & B & C & L -. "ConnectionStrings__redis" .-> Redis
 ```
+
+## 10. Micro-frontends: modules and the iframe bridge
+
+The shell is a small React app (`src/Frontend/apps/shell`) that owns the fixed frame: the top bar, the menu, the
+bell, the toasts and the theme. Each system's user interface is loaded into that frame in one of two ways, chosen
+per system by `Portal:Systems:{id}:Frontend` in the host's configuration and sent to the shell in the manifest.
+
+| `Frontend:Type` | How it is shown | Used by |
+| --- | --- | --- |
+| `Federated` | The shell loads the system's `remoteEntry.js` with Module Federation at run time and calls its `mount(element, context)`. The module renders in a shadow root inside the frame and shares the shell's React. | Leave requests |
+| `Iframe` (default) | The shell shows `/systems/{id}/{path}` in an iframe. If the page loads `/portal-bridge/v1.js`, it talks to the shell through the bridge below; if not, it still works as a plain iframe. | System B (with the bridge), Systems A and C |
+
+Both kinds live on the portal's own origin, behind the gateway, so the cookie, CSRF and content security policy
+rules from the earlier sections apply unchanged. Nothing about a system's front end is compiled into the shell:
+adding a federated system is configuration only.
+
+```mermaid
+flowchart LR
+    subgraph Shell["Shell (host wwwroot)"]
+        Frame["Fixed frame<br/>App.tsx, Topbar, Menu, Toasts"]
+        Loader["remotes.ts<br/>registerRemotes + loadRemote"]
+        Framed["FramedSystem.tsx<br/>createFrameBridge"]
+    end
+    Manifest["/api/manifest<br/>frontend per system"]
+    subgraph LR["/systems/leave-requests/ (gateway)"]
+        Remote["remoteEntry.js<br/>exposes ./mount"]
+    end
+    subgraph SB["/systems/system-b/ (gateway)"]
+        Page["Legacy page<br/>+ /portal-bridge/v1.js"]
+    end
+    Manifest --> Frame
+    Frame -- "type Federated" --> Loader --> Remote
+    Frame -- "type Iframe" --> Framed -- "postMessage" --> Page
+```
+
+### The module contract
+
+A federated system exposes one module, `./mount` by default, whose default export (or `mount` export) is:
+
+```ts
+mount(element: HTMLElement, context: PortalRemoteContext): () => void   // returns unmount
+```
+
+`context` (`src/Frontend/packages/portal-sdk/src/types.ts`) gives the module the user, the theme, its `basePath`
+(`/systems/{id}`, for its API calls through the gateway) and its current `path`, and lets it `navigate` (inside
+itself or to another system), `reportPath` when its own tabs change, `notify` (a toast), and subscribe to theme and
+path changes. The contract does not depend on React; a module built with any framework can implement it.
+
+The shell keeps the module's path in the address (`#/leave-requests/approvals`), so back, forward, refresh and
+links into a system's page all work. React and React DOM are shared as singletons, so a module does not download
+its own copy. If a module fails to load, the shell shows a banner with a link to the system's own page.
+
+`PortalOptionsValidator` refuses to start the host if a federated system's `RemoteEntry` is not a relative path
+under the system (no `//`, `..` or backslash), its `RemoteName` is not a plain identifier, or its `ExposedModule`
+does not start with `./`. The manifest turns `RemoteEntry` into `/systems/{id}{RemoteEntry}`, so a module can only
+be loaded from behind the gateway.
+
+### The iframe bridge
+
+The bridge (`host-portal.bridge`, version 1) is a small `postMessage` protocol for systems that stay in an iframe.
+Every message is `{ protocol, version, type, payload }`. Each side accepts a message only from the other side's
+window and the portal's origin, and parses it against a strict schema: paths must be safe sub-paths, and theme
+values must be `--portal-*` custom properties without `url(`, `;` or braces. Anything else is ignored.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant S as Shell (FramedSystem.tsx)
+    participant F as System page in the iframe
+    F->>S: ready
+    S->>F: context { systemId, basePath, path, user, theme }
+    F->>S: resize { height }  (ResizeObserver)
+    F->>S: navigated { path, title }  (on every page load)
+    Note over S: the address becomes #/{system}/{path}
+    F->>S: notify { title, message, severity }
+    Note over S: a toast in the shell
+    F->>S: navigate { systemId?: "leave-requests", path }
+    Note over S: opens another system, if it is in the user's menu
+    S->>F: theme { name, tokens }  (when the user switches)
+    S->>F: navigate { path }  (back or forward)
+```
+
+| Shell to system | Payload |
+| --- | --- |
+| `context` | `systemId`, `basePath`, `path`, `user`, `theme`, sent in answer to `ready` |
+| `theme` | `name` and `tokens` (`--portal-*` custom properties) |
+| `navigate` | `path` inside the system |
+
+| System to shell | Payload |
+| --- | --- |
+| `ready` | none |
+| `navigated` | `path` relative to the system, optional `title` |
+| `navigate` | `path`, and `systemId` to open another system |
+| `resize` | `height` in pixels |
+| `notify` | `title`, `message`, `severity` (`info`, `success`, `warning`, `error`) |
+
+A legacy page joins with one script tag; System B's `Pages/_Layout.cshtml` adds it only when it is opened through
+the gateway (`PathBase` is set), so its own login form still works on its own:
+
+```html
+<script src="/portal-bridge/v1.js" defer></script>
+<script>
+  // optional: the connection is created automatically
+  document.addEventListener("DOMContentLoaded", () => PortalBridge.getConnection()?.notify({ title: "System B", message: "Saved", severity: "success" }));
+</script>
+```
+
+The script applies the theme as `--portal-*` variables, reports the page's path and height, and turns a
+`navigate` message from the shell into a page load. A page that uses `--portal-*` variables in its CSS follows the
+portal's light and dark themes.
+
+### Front-end source and build
+
+| Path | What it is |
+| --- | --- |
+| `src/Frontend/packages/portal-sdk` | Types, theme tokens, the module contract and both ends of the bridge. Also built into `portal-bridge.js`, which the shell build copies to `/portal-bridge/v1.js`. |
+| `src/Frontend/apps/shell` | The shell. Builds into `src/Host/HostPortal.Host/wwwroot`. |
+| `src/Frontend/apps/leave-requests` | The Leave requests module. Builds into `src/Systems/LeaveRequests.Api/wwwroot` (`remoteEntry.js`, plus an `index.html` that runs it on its own when the system is opened directly). |
+| `src/Frontend/e2e` | Playwright tests against the running portal. |
+
+The host serves `/assets/*` with a one-year immutable cache (file names carry a hash) and everything else, including
+`index.html` and `remoteEntry.js`, with `no-cache`, so a new build is picked up at once. The shell's pages get a
+content security policy that allows scripts, frames and connections only from the portal's own origin
+(`ShellHosting.cs`); `/systems/*` keeps whatever the system sends.
+

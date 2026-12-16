@@ -4,13 +4,16 @@
     <meta charset="utf-8" />
     <title>System B · @ViewData["Title"]</title>
     <style>
-        body { font-family: Georgia, "Times New Roman", serif; margin: 0; background: #faf7f0; color: #2d2a26; }
+        /* The portal's theme reaches this page as --portal-* custom properties (through the bridge); the defaults are
+           System B's own colours for when it is opened on its own. */
+        body { font-family: Georgia, "Times New Roman", serif; margin: 0; background: var(--portal-bg, #faf7f0); color: var(--portal-text, #2d2a26); }
+        a { color: var(--portal-accent, #5b4636); }
         header { background: #5b4636; color: #fff; padding: .8rem 1.5rem; display: flex; justify-content: space-between; }
         header a, header button { color: #fff; background: none; border: 0; font: inherit; cursor: pointer; text-decoration: underline; }
         main { padding: 1.5rem; }
-        table { border-collapse: collapse; min-width: 520px; background: #fff; }
-        td, th { border: 1px solid #d6cfc4; padding: .45rem .7rem; text-align: left; }
-        .note { background: #fff8e1; border: 1px solid #e8d9a8; padding: .6rem .9rem; max-width: 640px; }
+        table { border-collapse: collapse; min-width: 520px; background: var(--portal-surface, #fff); }
+        td, th { border: 1px solid var(--portal-border, #d6cfc4); padding: .45rem .7rem; text-align: left; }
+        .note { background: var(--portal-surface, #fff8e1); border: 1px solid var(--portal-border, #e8d9a8); padding: .6rem .9rem; max-width: 640px; }
         input { padding: .35rem; } .error { color: #a61b1b; }
     </style>
 </head>
@@ -23,5 +26,26 @@
     }
 </header>
 <main>@RenderBody()</main>
+@if (Context.Request.PathBase.HasValue)
+{
+    @* Served through the portal (the gateway sets the path base): load the portal's iframe bridge from the portal's
+       own origin. It applies the theme, keeps the shell's address bar and frame height in step, and lets this page
+       show toasts and open other systems. Nothing else in System B had to change. *@
+    <script src="/portal-bridge/v1.js" defer></script>
+    <script>
+        document.addEventListener("DOMContentLoaded", function () {
+            var portal = window.PortalBridge && window.PortalBridge.getConnection();
+            if (!portal || !portal.embedded) return;
+            var toast = document.querySelector("[data-portal-toast]");
+            if (toast) portal.notify({ title: "System B", message: toast.getAttribute("data-portal-toast"), severity: "success" });
+            document.querySelectorAll("a[data-portal-system]").forEach(function (link) {
+                link.addEventListener("click", function (event) {
+                    event.preventDefault();
+                    portal.navigate({ systemId: link.getAttribute("data-portal-system"), path: link.getAttribute("data-portal-path") || "/" });
+                });
+            });
+        });
+    </script>
+}
 </body>
 </html>

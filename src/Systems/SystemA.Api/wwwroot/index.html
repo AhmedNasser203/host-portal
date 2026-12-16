@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <title>System A · Orders</title>
     <style>
-        body { font-family: system-ui, sans-serif; margin: 1.5rem 2rem; color: #1f2933; }
+        body { font-family: var(--portal-font, system-ui, sans-serif); margin: 1.5rem 2rem; color: var(--portal-text, #1f2933); background: var(--portal-bg, #fff); }
         table { border-collapse: collapse; width: 100%; max-width: 900px; }
         th, td { text-align: left; padding: .5rem .6rem; border-bottom: 1px solid #e4e7eb; }
         .pill { padding: .1rem .5rem; border-radius: 999px; font-size: .8rem; background: #fef3c7; }
@@ -13,6 +13,15 @@
         .muted { color: #616e7c; } .error { color: #c81e1e; }
         .pager { margin-top: 1rem; display: flex; gap: .75rem; align-items: center; }
     </style>
+<script>
+// In the portal shell, load the portal's iframe bridge so this page follows the portal's theme and the shell can size
+// the frame. On its own, the page does not need it.
+if (window.parent !== window) {
+    const bridge = document.createElement("script");
+    bridge.src = "/portal-bridge/v1.js";
+    document.head.append(bridge);
+}
+</script>
 </head>
 <body>
 <h1>System A · Orders</h1>

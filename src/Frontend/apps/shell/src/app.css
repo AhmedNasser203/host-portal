@@ -1,0 +1,62 @@
+/* The shell's own styles. Colours come from the portal theme's --portal-* tokens (set on <html> by applyTheme). */
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; }
+body {
+    margin: 0; font-family: var(--portal-font); color: var(--portal-text); background: var(--portal-bg);
+}
+#root { display: flex; flex-direction: column; }
+a { color: var(--portal-accent); }
+.muted { color: var(--portal-muted); }
+.fatal { padding: 2rem; }
+
+.topbar { height: 56px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 1.25rem;
+          background: var(--portal-surface); border-bottom: 1px solid var(--portal-border); }
+.brand { font-weight: 700; font-size: 1.1rem; color: var(--portal-text); text-decoration: none; }
+.topbar-actions { display: flex; align-items: center; gap: 1rem; }
+.user { display: flex; align-items: center; gap: .75rem; }
+.user form { margin: 0; }
+.user-name { font-weight: 600; }
+.icon-button { position: relative; border: 0; background: none; font-size: 1.15rem; cursor: pointer; padding: .25rem .4rem; color: inherit; }
+.badge { position: absolute; top: -4px; right: -6px; background: var(--portal-danger); color: #fff; border-radius: 999px;
+         font-size: .7rem; padding: 0 .4rem; line-height: 1.2rem; }
+.link-button { border: 0; background: none; color: var(--portal-accent); cursor: pointer; font: inherit; padding: 0; }
+
+.bell { position: relative; }
+.panel { position: absolute; right: 0; top: 2.25rem; width: 340px; background: var(--portal-surface); border: 1px solid var(--portal-border);
+         border-radius: 10px; box-shadow: 0 12px 30px rgba(15, 23, 42, .18); z-index: 10; }
+.panel-header { display: flex; justify-content: space-between; padding: .75rem 1rem; border-bottom: 1px solid var(--portal-border); }
+.notification-list { list-style: none; margin: 0; padding: 0; max-height: 360px; overflow: auto; }
+.notification-list li { padding: .7rem 1rem; border-bottom: 1px solid var(--portal-border); font-size: .9rem; }
+.notification-list li.empty, .notification-list .meta { color: var(--portal-muted); }
+.notification-list .meta { font-size: .75rem; }
+
+.layout { flex: 1; display: flex; min-height: 0; }
+.sidebar { width: 240px; flex: none; background: var(--portal-surface); border-right: 1px solid var(--portal-border); padding: 1rem .75rem; overflow: auto; }
+.sidebar ul { list-style: none; margin: 0; padding: 0; }
+.sidebar a { display: flex; gap: .6rem; align-items: center; padding: .6rem .75rem; border-radius: var(--portal-radius); color: var(--portal-text); text-decoration: none; }
+.sidebar a:hover { background: var(--portal-bg); }
+.sidebar a.active { background: var(--portal-bg); color: var(--portal-accent); font-weight: 600; box-shadow: inset 3px 0 0 var(--portal-accent); }
+.content { flex: 1; min-width: 0; overflow: auto; position: relative; }
+
+.system { height: 100%; }
+.system.framed iframe { display: block; border: 0; width: 100%; height: 100%; background: var(--portal-surface); }
+.system.federated { padding: 1.25rem 1.5rem 2rem; }
+.loading { margin: 0; }
+
+.welcome { padding: 2rem 2.5rem; max-width: 960px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 1rem; margin-top: 1.5rem; }
+.card { background: var(--portal-surface); border: 1px solid var(--portal-border); border-radius: 12px; padding: 1.1rem 1.2rem; color: var(--portal-text); text-decoration: none; }
+.card:hover { border-color: var(--portal-accent); }
+.card h3 { margin: .2rem 0 .4rem; }
+.card p { margin: 0; color: var(--portal-muted); font-size: .9rem; }
+.tag { display: inline-block; font-size: .7rem; color: var(--portal-muted); border: 1px solid var(--portal-border); border-radius: 999px; padding: 0 .5rem; }
+
+.banner { border-radius: 10px; padding: .6rem .9rem; margin: 0 0 1rem; border: 1px solid var(--portal-border); background: var(--portal-surface); }
+.banner.error { color: var(--portal-danger); border-color: var(--portal-danger); }
+.banner.warning { color: var(--portal-warning); border-color: var(--portal-warning); }
+
+.toasts { position: fixed; right: 1rem; bottom: 1rem; display: flex; flex-direction: column; gap: .5rem; z-index: 20; }
+.toast { background: var(--portal-surface); color: var(--portal-text); border-left: 4px solid var(--portal-accent); border-radius: 8px; padding: .75rem 1rem;
+         box-shadow: 0 8px 24px rgba(15, 23, 42, .2); width: 320px; }
+.toast .meta { color: var(--portal-muted); font-size: .75rem; margin-top: .25rem; }
+.toast.success { border-color: var(--portal-success); } .toast.warning { border-color: var(--portal-warning); } .toast.error { border-color: var(--portal-danger); }

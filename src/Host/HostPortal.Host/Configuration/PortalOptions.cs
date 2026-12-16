@@ -45,4 +45,21 @@ public sealed class PortalSystemOptions
 
     /// <summary>ApiKey mode: the key the gateway presents.</summary>
     public string? ApiKey { get; set; }
+
+    /// <summary>How the shell shows the system. An iframe unless the system ships a federated module.</summary>
+    public PortalFrontendOptions Frontend { get; set; } = new();
+}
+
+public sealed class PortalFrontendOptions
+{
+    public SystemFrontendType Type { get; set; } = SystemFrontendType.Iframe;
+
+    /// <summary>Federated: the remote entry's path inside the system, for example <c>/remoteEntry.js</c>.</summary>
+    public string? RemoteEntry { get; set; }
+
+    /// <summary>Federated: the remote's federation name, as set in its build (letters, digits and underscores).</summary>
+    public string? RemoteName { get; set; }
+
+    /// <summary>Federated: the exposed module that exports <c>mount</c>.</summary>
+    public string ExposedModule { get; set; } = "./mount";
 }

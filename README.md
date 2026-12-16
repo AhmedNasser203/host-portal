@@ -21,11 +21,12 @@ flowchart LR
 | Path | What it is |
 | --- | --- |
 | `src/Identity/HostPortal.Identity` | Identity server built on **OpenIddict** (open source, no licence needed). Authorization code + PKCE, refresh tokens, client credentials and RFC 8693 token exchange. Login page, seeded clients and demo users. |
-| `src/Host/HostPortal.Host` | The host portal. Backend-for-frontend: the browser only holds an HTTP-only cookie, tokens stay on the server. Serves the shell (menu, notifications bell, iframe for systems), the YARP gateway at `/systems/{id}/…`, the central audit store and the SignalR notification hub. |
+| `src/Host/HostPortal.Host` | The host portal. Backend-for-frontend: the browser only holds an HTTP-only cookie, tokens stay on the server. Serves the shell (the fixed frame: menu, notifications bell, toasts, theme), which loads each system as a federated module or in an iframe, the YARP gateway at `/systems/{id}/…`, the central audit store and the SignalR notification hub. |
 | `src/Systems/SystemA.Api` | Example of a modern system that trusts the identity server directly (JWT bearer). |
 | `src/Systems/SystemB.Legacy` | Example of a legacy system with its own users and login form. The gateway's signed headers are translated into its own session. |
 | `src/Systems/SystemC.Api` | Example of a system that only understands API keys. |
 | `src/Systems/LeaveRequests.Api` | A realistic demo system, added the way the "Adding a new system" steps describe: employees ask for leave, approvers approve or reject, with its own database, rules, page, audit trail and notifications. |
+| `src/Frontend` | The front ends (npm workspaces, React, Vite, Module Federation): the shell, the Leave requests module, and `portal-sdk` with the module contract and the iframe bridge for legacy systems. |
 | `docs/ARCHITECTURE.md` | Diagrams of how the code fits together and how each request flows. |
 | `src/BuildingBlocks/*` | The shared libraries, packaged as NuGet packages (see below). |
 | `src/AppHost/HostPortal.AppHost` | .NET Aspire app host: runs everything plus Redis, with the dashboard for logs, traces and metrics. |
@@ -75,7 +76,20 @@ whose source system matches the calling client.
 
 ## Running it
 
-Prerequisites: .NET 10 SDK, and a trusted development certificate (`dotnet dev-certs https --trust`).
+Prerequisites: .NET 10 SDK, Node.js 22 or later, and a trusted development certificate
+(`dotnet dev-certs https --trust`).
+
+Build the front ends first. This writes the shell into the host's `wwwroot` and the Leave requests module into its
+system's `wwwroot` (both are build output and are not committed):
+
+```bash
+cd src/Frontend
+npm ci
+npm run build      # or: npm run watch, to rebuild on every change while the apps run
+cd ../..
+```
+
+Until then the host shows a page that says the shell has not been built.
 
 **With Aspire** (also starts Redis in a container, so Docker or Podman is needed):
 
@@ -162,6 +176,19 @@ who approved it, and `/api/audit` (as alice) lists `leave.submitted` and `leave.
 5. **Use relative URLs** in the system's pages (`api/orders`, not `/api/orders`) so they work under
    `/systems/system-x/`, and send `X-CSRF: 1` on script calls that change data.
 
+**Its user interface.** By default the shell shows the system's pages in an iframe at `/systems/system-x/`. To
+let the page use the portal's theme, toasts, navigation and frame height, add one script tag to its layout:
+`<script src="/portal-bridge/v1.js" defer></script>` (see System B). To make it a real micro-frontend instead,
+build it with Module Federation, expose a `mount(element, context)` module (see
+`src/Frontend/apps/leave-requests`), serve its build from the system, and add to its `Portal:Systems` entry:
+
+```json
+"Frontend": { "Type": "Federated", "RemoteEntry": "/remoteEntry.js", "RemoteName": "system_x", "ExposedModule": "./mount" }
+```
+
+The contract and the bridge protocol are described in
+[docs/ARCHITECTURE.md, section 10](docs/ARCHITECTURE.md#10-micro-frontends-modules-and-the-iframe-bridge).
+
 The three example systems are the reference for each mode. `LeaveRequests.Api` is a complete worked example:
 it was added with only these five steps (configuration in the identity server, the host and the AppHost, and no
 code change in the portal).
@@ -170,6 +197,15 @@ code change in the portal).
 
 ```bash
 dotnet test
+cd src/Frontend && npm test && npm run typecheck
+```
+
+End-to-end tests drive a real browser against the running portal (start it as above, then):
+
+```bash
+cd src/Frontend
+npx playwright install chromium     # once
+PORTAL_URL=https://localhost:7000 npm run e2e
 ```
 
 - **Unit tests**: results and paging, header signing (tampering, replay, wrong system), the API key and signed-header
@@ -179,6 +215,12 @@ dotnet test
   and a service client that may not exchange user tokens. The Leave requests tests sign real users in, exchange their
   tokens as the gateway does, and check the request, approval and notification flow and its rules (field errors,
   overlapping dates, balance, approvers only, no self-approval, portal token and missing role refused).
+- **Front-end unit tests** (Vitest): safe paths and hash routes, the bridge's message parsing, origin and window
+  checks, theme sanitizing, and both ends of the bridge talking to each other.
+- **End-to-end tests** (Playwright): Leave requests mounted as a federated module sharing the shell's React, its
+  tabs in the address with back and deep links, its toast and the server's live notification, the theme reaching
+  the module and the iframes, System B's resize, toast and link to another system through the bridge, System A as a
+  plain iframe, and a user seeing only their own systems.
 
 ## Before production
 
