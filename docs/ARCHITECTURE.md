@@ -18,6 +18,7 @@ Contents
 10. [Micro-frontends: modules and the iframe bridge](#10-micro-frontends-modules-and-the-iframe-bridge)
 11. [Production setup: containers, databases and keys](#11-production-setup-containers-databases-and-keys)
 12. [Company sign-in: the directory, outside providers and linked accounts](#12-company-sign-in-the-directory-outside-providers-and-linked-accounts)
+13. [Administration: systems, people and activity](#13-administration-systems-people-and-activity)
 
 ---
 
@@ -178,8 +179,8 @@ sequenceDiagram
     Br->>H: GET /api/manifest
     H->>Cache: this user's menu
     alt not cached
-        H->>H: keep the systems whose RequiredRole the user has
-        H->>Cache: store, tagged with the user (signing out clears it)
+        H->>H: systems from configuration with the admin's changes (SystemRegistry),<br/>keep the switched-on ones whose RequiredRole the user has
+        H->>Cache: store, tagged with the user (signing out clears it)<br/>and with portal-systems (an admin change clears it)
     end
     H-->>Br: user, and systems: id, name, icon, basePath /systems/{id},<br/>frontend { type, remoteEntryUrl, remoteName, exposedModule }
     Br->>Hub: connect /hubs/notifications (cookie), once the manifest is in
@@ -187,7 +188,8 @@ sequenceDiagram
 ```
 
 The menu is built from `Portal:Systems` in `src/Host/HostPortal.Host/appsettings.json`. Adding a system there adds
-it to the menu and to the gateway, with no code change.
+it to the menu and to the gateway, with no code change. An admin can then rename it, move it, change its role or
+switch it off (section 13); the menu is ordered by the admin's position, then by name.
 
 ## 5. A request through the gateway
 
@@ -201,7 +203,7 @@ flowchart TD
     Log --> Exc["Exception handler<br/>any error becomes ProblemDetails"]
     Exc --> Auth["Cookie authentication<br/>refresh the token if it is about to expire"]
     Auth -->|no session| R401["401 for API calls<br/>sign-in redirect for pages"]
-    Auth --> Role{"Route policy system:{id}<br/>user has RequiredRole?"}
+    Auth --> Role{"Route policy system:{id}<br/>switched on, and user has RequiredRole?<br/>(SystemAccessHandler)"}
     Role -->|no| R403["403"]
     Role -->|yes| Csrf{"POST, PUT, PATCH or DELETE<br/>without X-CSRF header?"}
     Csrf -->|yes, and the system requires it| R403b["403"]
@@ -694,7 +696,7 @@ flowchart LR
     S -- "linked sign-in found" --> A[("portal_accounts<br/>account_logins")]
     S -- "first time" --> L["/account/link<br/>link by password, or new account"]
     L --> A
-    A -- "sub = account id,<br/>roles = all sign-ins' roles" --> T["Session cookie →<br/>/connect/authorize → tokens"]
+    A -- "sub = account id,<br/>roles = all sign-ins' roles<br/>+ roles an admin gave" --> T["Session cookie →<br/>/connect/authorize → tokens"]
 ```
 
 **A directory sign-in** (`Users/Ldap/LdapDirectory.cs`): the service account searches `BaseDn` with `UserFilter`
@@ -736,8 +738,8 @@ sequenceDiagram
 person is signed in to the account (or signs in to it on the link page) and has just signed in at the source. The
 only automatic link is `AutoLinkByVerifiedEmail`, for a provider the administrator trusts, and only to exactly one
 active account. Roles from a source are replaced at each sign-in with that source, so removing someone from a
-directory group takes the role away the next time they sign in. A switched-off account (`IsActive`) cannot sign in,
-and its refresh tokens and token exchanges stop working. The last sign-in cannot be removed.
+directory group takes the role away the next time they sign in. Roles an admin gives (section 13) are kept apart and stay until an admin takes them away. A switched-off account
+(`IsActive`) cannot sign in, and its refresh tokens and token exchanges stop working. The last sign-in cannot be removed.
 
 **In the container run** the `ldap` service (OpenLDAP, LDAPS only, anonymous binds off, seeded from
 `deploy/ldap/directory.ldif`) is the directory, and `partner-idp` (`tools/HostPortal.MockOidc`, alias
@@ -753,3 +755,69 @@ readable by the directory's user only. The integration tests run the same provid
 | `Endpoints/ExternalSignInEndpoints.cs` | The provider callback and the shared session helpers |
 | `Pages/Account/Login`, `Link`, `Links` | The login page, the first-time link page and the account page |
 | `Data/Migrations/*_Accounts.cs` | The PostgreSQL tables |
+
+## 13. Administration: systems, people and activity
+
+People with the `portal-admin` role see **Administration** in the shell's menu (`#/admin/systems`, `#/admin/people`,
+`#/admin/activity`). The pages are part of the shell (`components/admin/*`) and call the host's `/api/admin`, which
+needs the admin role and, for changes, the `X-CSRF` header like the gateway.
+
+```mermaid
+flowchart LR
+    Shell["Shell admin pages<br/>#/admin/…"] -- "cookie + X-CSRF" --> Api["Host /api/admin<br/>Endpoints/AdminEndpoints.cs<br/>policy portal-admin"]
+    Api -- "systems" --> Reg["SystemAdminService → system_settings<br/>SystemRegistry (cached, tag portal-systems)"]
+    Reg --> Menu["/api/manifest"]
+    Reg --> Gw["Gateway policy system:{id}"]
+    Api -- "accounts: exchange the admin's token<br/>for aud = identity-admin" --> IdApi["Identity /api/admin/accounts<br/>Endpoints/AdminEndpoints.cs<br/>role portal-admin + scope identity-admin.api"]
+    IdApi --> Acc["AccountAdminService → account_role_grants,<br/>portal_accounts.IsActive, revoke tokens"]
+    Api -- "activity" --> Audit["/api/audit → central audit store"]
+    Reg & Acc -. "audit events" .-> Audit
+```
+
+**Systems.** `Portal:Systems` stays the source of where a system lives, how it signs people in and its secrets. An
+admin can change only its name, description, icon, the role needed to open it (or none, for anyone signed in), its
+place in the menu and whether it is switched on. `SystemAdminService` stores just the fields that differ from
+configuration, one row per system in `system_settings`, and deletes the row when nothing differs (**Back to
+configured** does that too). `SystemRegistry` merges configuration with those rows; settings for a system that is no
+longer configured are ignored. It caches the rows in HybridCache under the tag `portal-systems`, which every change
+clears, with a 30-second local copy, so other host instances see a change within that time. The gateway's route
+policy `system:{id}` asks `SystemAccessHandler`, which reads the registry on each request, so a switched-off system
+is refused at once. The admin view shows whether a secret is configured, never the secret. The id `admin` is
+reserved for the admin pages, and role names are checked (`PortalRoles.IsValidName`) in configuration and in changes.
+
+**People.** Accounts live in the identity server, so the host does not touch its database. For each call it
+exchanges the admin's own portal token for a short-lived one with audience `identity-admin` and scope
+`identity-admin.api` (`Systems/IdentityAdminClient.cs`), and forwards the call. The identity server validates that
+token itself (OpenIddict validation, local server) and requires the `portal-admin` role in it, which the exchange
+reads from the database, so an admin whose role was taken away is refused there once the exchanged token the host
+holds (a few minutes) runs out, even with an older session. The host's own checks, including system changes, go by
+the roles of the session, which are those of its sign-in. The actor in
+the audit events is the admin from the token. `AccountAdminService`:
+
+- lists and finds accounts by name, user name or email, with paging;
+- gives and takes away roles: they are kept in `account_role_grants`, apart from the roles each sign-in brings, so
+  the directory can still add and remove its own roles at each sign-in; an account's roles are both together;
+- switches an account off or on; switching off also revokes its tokens, so refresh and exchange stop at once and
+  the open portal session ends when its access token runs out;
+- removes a sign-in, but never the last one;
+- refuses to let an admin switch off their own account or take away their own admin role (409), so the portal
+  cannot be left without its admin by mistake.
+
+After a change to an account the host clears that person's cached menu. The roles in a portal session are those of
+its sign-in, so a role change reaches the person's menu at their next sign-in.
+
+**Activity** reads the central audit store (`/api/audit`), newest first, filtered by system, action or person.
+Changes are audit events too: `system.settings_changed` (only the fields that changed), `system.settings_reset`,
+`account.access_changed` (active, roles added and removed) and `account.unlinked`, each with the admin as actor.
+
+| File | What it is |
+| --- | --- |
+| Host `Systems/SystemRegistry.cs` | Configuration merged with the admin's changes, cached, and who may open each system |
+| Host `Systems/SystemAdmin.cs` | Rules for changes, storing only what differs, reset, the roles to offer, audit |
+| Host `Systems/SystemAccess.cs` | The gateway's per-system access check |
+| Host `Systems/IdentityAdminClient.cs` | Exchanges the admin's token and forwards account calls to the identity server |
+| Host `Endpoints/AdminEndpoints.cs` | `/api/admin`: systems, roles and accounts |
+| Identity `Users/AccountAdmin.cs` | Finding accounts, roles an admin gives, switching off, the self-lockout guard |
+| Identity `Endpoints/AdminEndpoints.cs` | `/api/admin/accounts` and its policy |
+| Shell `components/admin/*` | The Systems, People and Activity pages |
+| `*_SystemSettings.cs`, `*_AccountRoleGrants.cs` | The PostgreSQL tables |

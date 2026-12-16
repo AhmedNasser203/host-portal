@@ -1,6 +1,8 @@
 import type { NavigationTarget, PortalManifest, ToastRequest } from "@host-portal/portal-sdk";
 import { useCallback, useEffect, useState } from "react";
 import { api, isSignedIn, signIn } from "./api";
+import { Admin } from "./components/admin/Admin";
+import { isAdmin } from "./components/admin/types";
 import { Menu } from "./components/Menu";
 import { SystemView } from "./components/SystemView";
 import { Toasts, type Toast } from "./components/Toasts";
@@ -14,6 +16,9 @@ import { useTheme } from "./theme";
  * The fixed frame: the top bar (brand, theme, notifications, user), the menu of systems the user may open, and the
  * content area where a system is mounted as a federated module or shown in an iframe.
  */
+/** The shell's own page at #/admin. No system may use this id (the host refuses it at start-up). */
+const ADMIN_ROUTE = "admin";
+
 export function App() {
   const [manifest, setManifest] = useState<PortalManifest | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -30,6 +35,11 @@ export function App() {
     })().catch((e: Error) => setError(e.message));
   }, []);
 
+  // After an admin changes a system, the menu is read again.
+  const reloadManifest = useCallback(() => {
+    api<PortalManifest>("/api/manifest").then(setManifest).catch((e: Error) => setError(e.message));
+  }, []);
+
   const toast = useCallback((request: ToastRequest, source?: string) => {
     const id = crypto.randomUUID();
     setToasts((all) => [...all, { id, severity: "info", ...request, source }]);
@@ -44,6 +54,8 @@ export function App() {
   useLiveNotifications(onNotification, manifest !== null);
 
   const system = manifest?.systems.find((s) => s.id === route.systemId) ?? null;
+  const admin = manifest ? isAdmin(manifest.user.roles) : false;
+  const showAdmin = admin && route.systemId === ADMIN_ROUTE;
 
   const navigate = useCallback((from: string, target: NavigationTarget) => {
     const systemId = target.systemId ?? from;
@@ -69,9 +81,11 @@ export function App() {
         onTestNotification={() => void api("/api/notifications/test", { method: "POST" }).catch((e: Error) => toast({ title: "Could not send", message: e.message, severity: "error" }))}
       />
       <div className="layout">
-        <Menu systems={manifest.systems} activeId={system?.id ?? null} />
+        <Menu systems={manifest.systems} activeId={showAdmin ? ADMIN_ROUTE : system?.id ?? null} showAdmin={admin} />
         <main className="content">
-          {system
+          {showAdmin
+            ? <Admin user={manifest.user} path={route.path} onSystemsChanged={reloadManifest} />
+            : system
             ? <SystemView key={system.id} system={system} path={route.path} user={manifest.user} theme={theme}
                 onPathChange={(path, replace) => go(system.id, path, replace)}
                 onNavigate={(target) => navigate(system.id, target)}

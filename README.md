@@ -20,8 +20,8 @@ flowchart LR
 
 | Path | What it is |
 | --- | --- |
-| `src/Identity/HostPortal.Identity` | Identity server built on **OpenIddict** (open source, no licence needed). Authorization code + PKCE, refresh tokens, client credentials and RFC 8693 token exchange. Login page, seeded clients, portal accounts, staff sign-in with the company directory (Active Directory or LDAP), outside OpenID Connect providers for people outside the company, and account linking. |
-| `src/Host/HostPortal.Host` | The host portal. Backend-for-frontend: the browser only holds an HTTP-only cookie, tokens stay on the server. Serves the shell (the fixed frame: menu, notifications bell, toasts, theme), which loads each system as a federated module or in an iframe, the YARP gateway at `/systems/{id}/…`, the central audit store and the SignalR notification hub. |
+| `src/Identity/HostPortal.Identity` | Identity server built on **OpenIddict** (open source, no licence needed). Authorization code + PKCE, refresh tokens, client credentials and RFC 8693 token exchange. Login page, seeded clients, portal accounts and their admin API, staff sign-in with the company directory (Active Directory or LDAP), outside OpenID Connect providers for people outside the company, and account linking. |
+| `src/Host/HostPortal.Host` | The host portal. Backend-for-frontend: the browser only holds an HTTP-only cookie, tokens stay on the server. Serves the shell (the fixed frame: menu, notifications bell, toasts, theme), which loads each system as a federated module or in an iframe, the YARP gateway at `/systems/{id}/…`, the central audit store, the admin pages' API and the SignalR notification hub. |
 | `src/Systems/SystemA.Api` | Example of a modern system that trusts the identity server directly (JWT bearer). |
 | `src/Systems/SystemB.Legacy` | Example of a legacy system with its own users and login form. The gateway's signed headers are translated into its own session. |
 | `src/Systems/SystemC.Api` | Example of a system that only understands API keys. |
@@ -209,6 +209,7 @@ dotnet ef migrations add <Name> -p src/Host/HostPortal.Host -o AuditStore/Migrat
 | `Gateway:KnownNetworks` / `Gateway:KnownProxies` | Where forwarded headers are trusted from (the gateway's network) |
 | `Clients:*`, `ServiceClient:ClientSecret`, `Portal:Systems:<id>:*` | Client secrets, system addresses, System B's shared secret and System C's API key |
 | `Ldap:*`, `ExternalSignIn:Providers:*` | The company directory and outside identity providers; see "Company sign-in" |
+| `Portal:Roles` | Extra role names the admin pages offer; see "Administration" |
 
 ## Company sign-in
 
@@ -284,6 +285,38 @@ in, link the directory or another provider, and remove one; the last one cannot 
 account only. Every account creation, link, unlink and sign-in, successful or not, is an audit event
 (`account.created`, `account.linked`, `account.unlinked`, `user.sign_in`) with the source and, for failures, the
 reason.
+
+## Administration
+
+People with the `portal-admin` role get an **Administration** link in the shell's menu (`#/admin`). It has three
+pages:
+
+- **Systems**: rename a system, change its description, icon and place in the menu, change the role needed to open
+  it (or open it to anyone signed in), and switch it off. A switched-off system leaves the menu and the gateway
+  refuses its requests. **Back to configured** drops the changes. Only what differs from `Portal:Systems` is stored
+  (table `system_settings` in the portal database); where a system lives, how it signs people in and its secrets
+  stay in configuration, and the page shows whether a secret is set but never the secret.
+- **People**: find an account by name, user name or email, see how it signs in, remove a sign-in (not the last
+  one), switch the account off, and give or take away roles. Roles given here are kept on the account
+  (`account_role_grants` in the identity database) beside the roles that come from the directory or a provider,
+  which still follow the directory. An admin cannot switch off their own account or take away their own admin role.
+- **Activity**: the central audit store, newest first, filtered by system, action or person.
+
+The host calls the identity server's account API (`/api/admin/accounts`) with a short-lived token it gets by
+exchanging the admin's own token, so the identity server checks the admin role itself and records who made each
+change. Every change is an audit event: `system.settings_changed`, `system.settings_reset`,
+`account.access_changed` and `account.unlinked`.
+
+When changes take effect:
+
+- System changes apply at once on the instance that made them, and on other host instances within 30 seconds.
+- A role given or taken away reaches the person's portal session at their next sign-in. To cut someone off at once,
+  switch the account off.
+- Switching an account off revokes its tokens: it cannot sign in, and its open portal session ends when its access
+  token runs out (15 minutes at most).
+
+`Portal:Roles` lists extra role names to offer on these pages besides the ones systems already need. The system id
+`admin` is reserved for the admin pages.
 
 ## Adding a new system
 
@@ -385,13 +418,20 @@ COMPANY_SIGNIN=1 PORTAL_URL=https://portal.localhost:7000 NODE_EXTRA_CA_CERTS=./
 - **Production setup tests**: the PostgreSQL migrations match the identity and portal models, the database engine
   and its errors come from configuration, cookie keys must be stored and encrypted outside Development and are read
   back after a restart, forwarded headers are trusted only from known networks, and HSTS is sent outside Development.
+- **Administration tests**: only admins with the exchanged admin token reach the account API, an admin gives roles
+  and new tokens carry them, a switched-off account cannot refresh or sign in, an admin cannot
+  switch off their own account, and through the host an admin hides a system from the menu and the gateway, opens
+  one to everyone and moves it, puts it back, needs the CSRF header, never sees a secret, and manages accounts with
+  their own token, with audit events for each. Unit tests cover role names, merging settings with configuration,
+  storing only what differs, and revoking tokens when an account is switched off.
 - **Front-end unit tests** (Vitest): safe paths and hash routes, the bridge's message parsing, origin and window
   checks, theme sanitizing, and both ends of the bridge talking to each other.
 - **End-to-end tests** (Playwright): Leave requests mounted as a federated module sharing the shell's React, its
   tabs in the address with back and deep links, its toast and the server's live notification, the theme reaching
   the module and the iframes, System B's resize, toast and link to another system through the bridge, System A as a
   plain iframe, and a user seeing only their own systems. With `COMPANY_SIGNIN=1` against the container run, they
-  also sign in with the demo directory (and a wrong password) and with the demo partner provider.
+  also sign in with the demo directory (and a wrong password) and with the demo partner provider, and an admin
+  renames a system and puts it back, finds a person, and someone who is not an admin sees no Administration link.
 
 ## Before production
 
@@ -402,6 +442,8 @@ COMPANY_SIGNIN=1 PORTAL_URL=https://portal.localhost:7000 NODE_EXTRA_CA_CERTS=./
   `Identity:EncryptionCertificate`); it refuses to start without them outside Development.
 - Point `Ldap:*` at your directory with a read-only service account over LDAPS, register your outside providers
   under `ExternalSignIn`, and remove the demo users (`Users`), the demo directory and the demo provider.
+- Give `portal-admin` only to the few people who manage the portal, through a directory group (`Ldap:GroupRoles`)
+  rather than on the admin pages, so it follows the directory.
 - Run on PostgreSQL (`Database:Provider=PostgreSql`, see "Running in containers"), with backups, and Redis for
   caching and as the SignalR backplane when you run more than one host instance.
 - Use certificates from your own CA or a public one instead of the generated ones, and keep their passwords and

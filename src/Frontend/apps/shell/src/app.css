@@ -60,3 +60,47 @@ a { color: var(--portal-accent); }
          box-shadow: 0 8px 24px rgba(15, 23, 42, .2); width: 320px; }
 .toast .meta { color: var(--portal-muted); font-size: .75rem; margin-top: .25rem; }
 .toast.success { border-color: var(--portal-success); } .toast.warning { border-color: var(--portal-warning); } .toast.error { border-color: var(--portal-danger); }
+
+/* Administration */
+.sidebar ul.sidebar-admin { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--portal-border); }
+.admin { padding: 1.5rem 2rem 3rem; max-width: 1200px; }
+.admin h1 { margin: 0 0 1rem; }
+.tabs { display: flex; gap: .25rem; border-bottom: 1px solid var(--portal-border); margin-bottom: 1.25rem; }
+.tabs a { padding: .55rem 1rem; color: var(--portal-muted); text-decoration: none; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tabs a.active { color: var(--portal-accent); border-bottom-color: var(--portal-accent); font-weight: 600; }
+.admin-table { width: 100%; border-collapse: collapse; background: var(--portal-surface); border: 1px solid var(--portal-border); border-radius: 10px; }
+.admin-table th, .admin-table td { text-align: left; padding: .6rem .75rem; border-bottom: 1px solid var(--portal-border); vertical-align: top; }
+.admin-table th { font-size: .8rem; color: var(--portal-muted); font-weight: 600; }
+.admin-table tr.selected td { background: var(--portal-bg); }
+.admin-table tr.failed td { color: var(--portal-danger); }
+.small { font-size: .82rem; }
+code { font-size: .85em; }
+.role { display: inline-block; margin: 0 .25rem .2rem 0; padding: 0 .35rem; border: 1px solid var(--portal-border); border-radius: 6px; }
+.pill { display: inline-block; font-size: .75rem; border-radius: 999px; padding: 0 .55rem; margin-left: .25rem; border: 1px solid var(--portal-border); }
+.pill.on { color: var(--portal-success); border-color: var(--portal-success); }
+.pill.off { color: var(--portal-danger); border-color: var(--portal-danger); }
+.button { border: 1px solid var(--portal-border); background: var(--portal-surface); color: var(--portal-text); border-radius: var(--portal-radius);
+          padding: .4rem .85rem; font: inherit; cursor: pointer; }
+.button.primary { background: var(--portal-accent); border-color: var(--portal-accent); color: #fff; }
+.button:disabled { opacity: .55; cursor: default; }
+.link-button.danger { color: var(--portal-danger); }
+.link-button:disabled { color: var(--portal-muted); cursor: default; }
+.admin-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .75rem 1rem; }
+.admin-form label, .filters label { display: flex; flex-direction: column; gap: .25rem; font-size: .85rem; }
+.admin-form label.check, .account-panel label.check { flex-direction: row; align-items: center; gap: .5rem; }
+.admin-form .actions, .admin-form p { grid-column: 1 / -1; margin: 0; }
+.actions { display: flex; gap: .5rem; margin-top: .5rem; }
+.admin input:not([type=checkbox]), .admin select { font: inherit; padding: .4rem .55rem; border: 1px solid var(--portal-border); border-radius: var(--portal-radius);
+          background: var(--portal-bg); color: var(--portal-text); }
+.admin input[aria-invalid] { border-color: var(--portal-danger); }
+.search, .filters, .add-role { display: flex; gap: .5rem; align-items: flex-end; margin-bottom: 1rem; flex-wrap: wrap; }
+.search input { min-width: 280px; }
+.pager { display: flex; gap: 1rem; align-items: center; margin-top: .75rem; }
+.people { position: relative; }
+.account-panel { margin-top: 1.25rem; background: var(--portal-surface); border: 1px solid var(--portal-border); border-radius: 12px; padding: 1rem 1.25rem; }
+.account-panel h2 { margin: 0; }
+.account-panel h3 { margin: 1.25rem 0 .5rem; font-size: 1rem; }
+.panel-title { display: flex; justify-content: space-between; align-items: center; }
+.logins, .role-choices { list-style: none; margin: 0; padding: 0; }
+.logins li { padding: .5rem 0; border-bottom: 1px solid var(--portal-border); }
+.role-choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: .25rem .75rem; margin-bottom: .75rem; }

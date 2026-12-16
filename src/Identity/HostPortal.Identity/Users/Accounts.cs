@@ -22,9 +22,13 @@ public sealed class PortalAccount
     public DateTimeOffset? LastSignInAtUtc { get; set; }
     public List<AccountLogin> Logins { get; init; } = [];
 
-    /// <summary>The account's roles: everything its linked sign-ins grant.</summary>
+    /// <summary>Roles a portal admin gave the account directly, on top of what its sign-ins grant.</summary>
+    public List<AccountRoleGrant> RoleGrants { get; init; } = [];
+
+    /// <summary>The account's roles: everything its linked sign-ins grant, plus the roles an admin gave it.</summary>
     public IReadOnlyList<string> Roles =>
-        [.. Logins.SelectMany(l => l.Roles).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+        [.. Logins.SelectMany(l => l.Roles).Concat(RoleGrants.Select(g => g.Role))
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
 
     public void SetEmail(string? email)
     {
@@ -58,6 +62,17 @@ public sealed class AccountLogin
 
     public DateTimeOffset LinkedAtUtc { get; init; }
     public DateTimeOffset? LastUsedAtUtc { get; set; }
+}
+
+/// <summary>A role a portal admin gave an account. It stays until an admin takes it away, whatever the sign-ins say.</summary>
+public sealed class AccountRoleGrant
+{
+    public required string AccountId { get; init; }
+    public required string Role { get; init; }
+    public DateTimeOffset GrantedAtUtc { get; init; }
+
+    /// <summary>The account id of the admin who gave it.</summary>
+    public string? GrantedBy { get; init; }
 }
 
 /// <summary>Who a sign-in source says the person is. Nothing here is trusted until the source has verified it.</summary>
@@ -108,6 +123,15 @@ internal static class AccountModel
             account.HasIndex(a => a.NormalizedEmail);
             account.Ignore(a => a.Roles);
             account.HasMany(a => a.Logins).WithOne(l => l.Account).HasForeignKey(l => l.AccountId).OnDelete(DeleteBehavior.Cascade);
+            account.HasMany(a => a.RoleGrants).WithOne().HasForeignKey(g => g.AccountId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<AccountRoleGrant>(grant =>
+        {
+            grant.ToTable("account_role_grants");
+            grant.HasKey(g => new { g.AccountId, g.Role });
+            grant.Property(g => g.AccountId).HasMaxLength(64);
+            grant.Property(g => g.Role).HasMaxLength(64);
+            grant.Property(g => g.GrantedBy).HasMaxLength(64);
         });
         modelBuilder.Entity<AccountLogin>(login =>
         {

@@ -24,9 +24,9 @@ test("the shell mounts Leave requests as a federated module and shares React wit
 
   await signIn(page, "alice");
   await expect(page.getByTestId("user-name")).toHaveText("Alice Admin");
-  await expect(page.locator(".sidebar a")).toHaveText([/Leave requests/, /System A/, /System B/, /System C/]);
+  await expect(page.locator(".sidebar a[data-system-id]")).toHaveText([/Leave requests/, /System A/, /System B/, /System C/]);
 
-  await page.locator(".sidebar a", { hasText: "Leave requests" }).click();
+  await page.locator(".sidebar a[data-system-id]", { hasText: "Leave requests" }).click();
   await expect(page).toHaveURL(/#\/leave-requests$/);
   const remote = page.locator(".system.federated .remote-root");
   await expect(remote.getByRole("heading", { name: "Leave requests" })).toBeVisible();
@@ -85,7 +85,7 @@ test("the theme reaches the module and the iframes", async ({ page }) => {
   const toRgb = (hex: string) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
   await expect(card).toHaveCSS("background-color", toRgb(surface));
 
-  await page.locator(".sidebar a", { hasText: "System B" }).click();
+  await page.locator(".sidebar a[data-system-id]", { hasText: "System B" }).click();
   const frame = page.frameLocator(".content iframe");
   await expect(frame.locator("html")).toHaveAttribute("data-portal-theme", after);
 });
@@ -119,6 +119,6 @@ test("systems without the bridge still open in an iframe", async ({ page }) => {
 
 test("a user only sees the systems they have a role for", async ({ page }) => {
   await signIn(page, "carol", "#/leave-requests");
-  await expect(page.locator(".sidebar a")).toHaveText([/System C/]);
+  await expect(page.locator(".sidebar a[data-system-id]")).toHaveText([/System C/]);
   await expect(page.getByText("is not one of your systems")).toBeVisible();
 });

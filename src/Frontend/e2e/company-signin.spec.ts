@@ -17,7 +17,7 @@ test.describe("company sign-in", () => {
 
     await expect(page.getByTestId("user-name")).toHaveText("Dave Director");
     // Staff and Portal Admins groups: the systems for staff are there; System C is not.
-    await expect(page.locator(".sidebar a")).toHaveText([/Leave requests/, /System A/, /System B/]);
+    await expect(page.locator(".sidebar a[data-system-id]")).toHaveText([/Leave requests/, /System A/, /System B/]);
   });
 
   test("a wrong directory password is refused", async ({ page }) => {

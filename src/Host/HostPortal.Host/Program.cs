@@ -33,6 +33,7 @@ builder.AddPortalNotificationHub();
 
 builder.AddPortalAuthentication();
 builder.AddPortalGateway();
+builder.AddPortalAdmin();
 
 var app = builder.Build();
 var contentSecurityPolicy = ShellHosting.ContentSecurityPolicy(app.Configuration["Identity:Authority"]);
@@ -59,6 +60,7 @@ app.UsePortalUserLogContext();
 
 app.MapPortalEndpoints();
 app.MapInternalEndpoints();
+app.MapAdminEndpoints();
 app.MapPortalNotificationHub();
 app.MapReverseProxy(proxy => proxy.UsePortalCsrfCheck());
 app.MapPortalHealthEndpoints();

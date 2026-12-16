@@ -66,6 +66,7 @@ public sealed class ClientSeeder(IServiceScopeFactory scopeFactory, IOptions<Cli
         {
             (PortalScopes.HostPortalApi, "Host portal", PortalScopes.HostPortalResource),
             (PortalScopes.PortalInternal, "Portal internal services", PortalScopes.HostPortalResource),
+            (PortalScopes.IdentityAdminApi, "Account administration", PortalScopes.IdentityAdminResource),
         };
         scopes.AddRange(options.ApiResources.Select(r => (r.Scope, r.DisplayName, r.Audience)));
 
@@ -104,6 +105,9 @@ public sealed class ClientSeeder(IServiceScopeFactory scopeFactory, IOptions<Cli
                 Permissions.Scopes.Profile,
                 Permissions.Scopes.Roles,
                 Permissions.Prefixes.Scope + PortalScopes.HostPortalApi,
+                // The admin pages trade the admin's token for one meant for this server's admin API.
+                Permissions.Prefixes.Scope + PortalScopes.IdentityAdminApi,
+                Permissions.Prefixes.Audience + PortalScopes.IdentityAdminResource,
             },
             Requirements = { Requirements.Features.ProofKeyForCodeExchange },
         };
