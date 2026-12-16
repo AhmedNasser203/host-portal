@@ -46,7 +46,9 @@ services:
     user: "0"
     environment:
       CERT_PASSWORD: ${CERT_PASSWORD:?run deploy/new-env.sh first}
-      HOSTNAMES: localhost,portal.localhost,identity.localhost,system-a,system-b,system-c,leave-requests
+      HOSTNAMES: localhost,portal.localhost,identity.localhost,idp.localhost,system-a,system-b,system-c,leave-requests
+      # The demo directory is not .NET and wants PEM files; its key is readable by its own user (1001) only.
+      PEM_CERTIFICATES: ldap:1001
     volumes: [certs:/certs]
     restart: "no"
 
@@ -68,6 +70,62 @@ services:
   redis:
     image: redis:8-alpine
     networks: [portal]
+    restart: unless-stopped
+
+  # A demo company directory (OpenLDAP) standing in for Active Directory. Staff sign in with uid and password over
+  # LDAPS; group membership decides portal roles. Seeded from deploy/ldap/directory.ldif on every start.
+  ldap:
+    image: bitnamilegacy/openldap:2.6
+    depends_on:
+      certs: { condition: service_completed_successfully }
+    environment:
+      LDAP_ROOT: dc=host-portal,dc=local
+      LDAP_ADMIN_USERNAME: admin
+      LDAP_ADMIN_PASSWORD: ${LDAP_ADMIN_PASSWORD:?run deploy/new-env.sh first}
+      LDAP_ALLOW_ANON_BINDING: "no"
+      LDAP_ENABLE_TLS: "yes"
+      LDAP_REQUIRE_TLS: "yes"
+      LDAP_TLS_CERT_FILE: /certs/ldap.crt
+      LDAP_TLS_KEY_FILE: /certs/ldap.key
+      LDAP_TLS_CA_FILE: /certs/ca.crt
+    volumes:
+      - certs:/certs:ro
+      - ./deploy/ldap:/ldifs:ro
+    networks: [portal]
+    restart: unless-stopped
+
+  # A demo outside identity provider (OpenID Connect) for partners who are not in the directory. It shows a page to
+  # pick a demo person; a real deployment registers the partner's own provider instead.
+  partner-idp:
+    build: { <<: *build, args: { PROJECT: tools/HostPortal.MockOidc/HostPortal.MockOidc.csproj, ASSEMBLY: HostPortal.MockOidc } }
+    image: host-portal/partner-idp
+    ports: ["7300:7300"]
+    depends_on:
+      certs: { condition: service_completed_successfully }
+    networks:
+      portal: { aliases: [idp.localhost] }
+    volumes: [certs:/certs:ro]
+    environment:
+      ASPNETCORE_URLS: https://+:7300
+      ASPNETCORE_Kestrel__Certificates__Default__Path: /certs/server.pfx
+      ASPNETCORE_Kestrel__Certificates__Default__Password: ${CERT_PASSWORD}
+      Issuer: https://idp.localhost:7300/
+      Title: Partner sign-in (demo)
+      Clients__0__ClientId: host-portal-identity
+      Clients__0__ClientSecret: ${PARTNER_IDP_CLIENT_SECRET:?run deploy/new-env.sh first}
+      Clients__0__RedirectUris__0: https://identity.localhost:7001/callback/login/partners
+      Users__0__Subject: 3f1c9a52-partner-pat
+      Users__0__UserName: pat
+      Users__0__Name: Pat Partner
+      Users__0__Email: pat@partner.example
+      Users__0__EmailVerified: "true"
+      Users__0__Roles__0: partner
+      Users__1__Subject: 7d0e4b18-partner-sam
+      Users__1__UserName: sam
+      Users__1__Name: Sam Supplier
+      Users__1__Email: sam@supplier.example
+      Users__1__EmailVerified: "true"
+      Users__1__Roles__0: supplier
     restart: unless-stopped
 
   identity:
@@ -101,6 +159,8 @@ services:
       Clients__Services__4__ClientId: leave-requests-service
       Clients__Services__4__ClientSecret: ${LEAVE_REQUESTS_SERVICE_SECRET}
       ServiceClient__ClientSecret: ${IDENTITY_SERVICE_SECRET}
+      Ldap__BindPassword: ${LDAP_ADMIN_PASSWORD}
+      ExternalSignIn__Providers__0__ClientSecret: ${PARTNER_IDP_CLIENT_SECRET}
 
   host:
     <<: *app

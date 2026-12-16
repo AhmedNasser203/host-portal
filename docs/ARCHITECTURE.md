@@ -17,6 +17,7 @@ Contents
 9. [Running it: Aspire and ports](#9-running-it-aspire-and-ports)
 10. [Micro-frontends: modules and the iframe bridge](#10-micro-frontends-modules-and-the-iframe-bridge)
 11. [Production setup: containers, databases and keys](#11-production-setup-containers-databases-and-keys)
+12. [Company sign-in: the directory, outside providers and linked accounts](#12-company-sign-in-the-directory-outside-providers-and-linked-accounts)
 
 ---
 
@@ -152,6 +153,8 @@ sequenceDiagram
     H-->>Br: Set-Cookie (HTTP-only), 302 to /
     Note over H,Id: Later, on any request: if the access token<br/>expires within a minute, the host uses the refresh token.<br/>If that fails, the session ends and the user signs in again.
 ```
+
+Step 6 can be a directory password or a trip to an outside provider; section 12 shows both.
 
 Files: `src/Host/HostPortal.Host/Auth/AuthenticationSetup.cs`, `Auth/CookieTokenRefresher.cs`,
 `src/Identity/HostPortal.Identity/Endpoints/ConnectEndpoints.cs`, `Pages/Account/Login.cshtml.cs`,
@@ -665,7 +668,88 @@ Development the host and the identity server send HSTS. The systems trust `X-For
 | `compose.yaml` | The whole portal, its settings and volumes |
 | `deploy/new-env.sh` | Writes `.env` with random secrets |
 | `deploy/postgres/init.sql` | Creates one database per app |
-| `deploy/settings/identity.json` | The demo users for the container demo |
+| `deploy/settings/identity.json` | The identity server's container settings: directory, partner provider, demo users |
+| `deploy/ldap/directory.ldif` | The demo directory's people and groups |
 | `tools/HostPortal.DevCertificates` | Makes the local CA and certificates |
 | `src/BuildingBlocks/HostPortal.Data` | Engine choice, migrations on start, data protection key storage |
 
+## 12. Company sign-in: the directory, outside providers and linked accounts
+
+The identity server keeps one **portal account** per person (`portal_accounts`) and the **sign-ins** linked to it
+(`account_logins`, keyed by source and the source's own id for the person). Every source ends in the same place,
+`AccountService`: an `ExternalIdentity` (who the source says this is, with roles already mapped) comes in, and a
+portal account comes out, or the answer that the person has to link one first. The account id is the `sub` the
+portal and every system see.
+
+```mermaid
+flowchart LR
+    subgraph sources["Sign-in sources"]
+        D["Company directory<br/>(AD / LDAP)"]
+        P["Outside OIDC provider"]
+        U["Demo users<br/>(configuration)"]
+    end
+    D -- "LdapDirectory: find, bind,<br/>groups → roles" --> S["AccountService"]
+    U -- "ConfiguredUserSource" --> S
+    P -- "OpenIddict client: code + PKCE,<br/>token validation, claims → roles" --> S
+    S -- "linked sign-in found" --> A[("portal_accounts<br/>account_logins")]
+    S -- "first time" --> L["/account/link<br/>link by password, or new account"]
+    L --> A
+    A -- "sub = account id,<br/>roles = all sign-ins' roles" --> T["Session cookie →<br/>/connect/authorize → tokens"]
+```
+
+**A directory sign-in** (`Users/Ldap/LdapDirectory.cs`): the service account searches `BaseDn` with `UserFilter`
+(the typed name escaped by `LdapFilter.Escape`); exactly one entry must match. A second connection binds as that
+entry with the typed password, which is the password check. Groups come from `GroupsAttribute` or a group search,
+and `LdapSignInSource.RolesFor` maps them to roles. A network or TLS failure is reported as "directory unavailable".
+`PasswordSignIn` asks the directory first, then the demo users, and refuses an empty password up front.
+
+**An outside provider** (`Endpoints/ExternalSignInEndpoints.cs`):
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as Person
+    participant Br as Browser
+    participant Id as Identity server
+    participant P as Outside provider
+
+    Br->>Id: POST /account/login?handler=External (provider=partners)
+    Id-->>Br: 302 to the provider's authorize endpoint (code, PKCE, state)
+    U->>P: signs in there
+    P-->>Br: back to /callback/login/partners with a code
+    Br->>Id: GET /callback/login/partners
+    Id->>P: POST token endpoint (code, verifier, client secret), then user info
+    Id->>Id: validate the id token, map claims to roles
+    alt this sign-in is linked
+        Id->>Id: refresh roles, session cookie, audit user.sign_in
+        Id-->>Br: 302 back to /connect/authorize, then to the portal
+    else first time
+        Id->>Id: hold the identity in a 10-minute cookie
+        Id-->>Br: 302 to /account/link
+        U->>Id: sign in to an existing account, or "Continue as a new user"
+        Id->>Id: link or create, audit account.linked / account.created
+        Id-->>Br: 302 back to /connect/authorize, then to the portal
+    end
+```
+
+**Rules that keep accounts safe.** A sign-in is linked to one account only. Linking needs proof of both sides: the
+person is signed in to the account (or signs in to it on the link page) and has just signed in at the source. The
+only automatic link is `AutoLinkByVerifiedEmail`, for a provider the administrator trusts, and only to exactly one
+active account. Roles from a source are replaced at each sign-in with that source, so removing someone from a
+directory group takes the role away the next time they sign in. A switched-off account (`IsActive`) cannot sign in,
+and its refresh tokens and token exchanges stop working. The last sign-in cannot be removed.
+
+**In the container run** the `ldap` service (OpenLDAP, LDAPS only, anonymous binds off, seeded from
+`deploy/ldap/directory.ldif`) is the directory, and `partner-idp` (`tools/HostPortal.MockOidc`, alias
+`idp.localhost`) is the outside provider. The `certs` service issues the directory's PEM certificate, with its key
+readable by the directory's user only. The integration tests run the same provider in memory.
+
+| File | What it is |
+| --- | --- |
+| `Users/Accounts.cs`, `Users/AccountService.cs` | Portal accounts, linked sign-ins, and the rules for signing in, linking and unlinking |
+| `Users/PortalUserStore.cs` | Password sources (`PasswordSignIn`, demo users) and the user lookup for tokens |
+| `Users/Ldap/*` | Directory settings, the LDAP client and group-to-role mapping |
+| `Users/External/ExternalSignInOptions.cs` | Outside providers' settings and claim-to-role mapping |
+| `Endpoints/ExternalSignInEndpoints.cs` | The provider callback and the shared session helpers |
+| `Pages/Account/Login`, `Link`, `Links` | The login page, the first-time link page and the account page |
+| `Data/Migrations/*_Accounts.cs` | The PostgreSQL tables |

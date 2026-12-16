@@ -49,6 +49,7 @@ export function Topbar({ user, theme, onToggleTheme, notifications, unread, onOp
         </div>
         <div className="user">
           <span className="user-name" data-testid="user-name">{user.name}</span>
+          <a className="link-button" href="/account/sign-ins" title="See and link the ways you sign in">Sign-in methods</a>
           <form method="post" action="/account/logout">
             <button type="submit" className="link-button">Sign out</button>
           </form>

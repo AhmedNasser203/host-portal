@@ -1,0 +1,60 @@
+# Demo company directory for the compose run, loaded by the ldap service on every start.
+# Every user's password is Passw0rd! (stored hashed). A real deployment points the identity server at its own
+# Active Directory or LDAP server instead; see "Company sign-in" in the README.
+dn: dc=host-portal,dc=local
+objectClass: dcObject
+objectClass: organization
+dc: host-portal
+o: Host portal demo
+
+dn: ou=people,dc=host-portal,dc=local
+objectClass: organizationalUnit
+ou: people
+
+dn: ou=groups,dc=host-portal,dc=local
+objectClass: organizationalUnit
+ou: groups
+
+dn: uid=dave,ou=people,dc=host-portal,dc=local
+objectClass: inetOrgPerson
+uid: dave
+cn: Dave Director
+sn: Director
+displayName: Dave Director
+mail: dave@host-portal.local
+userPassword: {SSHA}dHqjnfp5K0AZEoCKOzdczuXWGSKMwnKc54Unog==
+
+dn: uid=erin,ou=people,dc=host-portal,dc=local
+objectClass: inetOrgPerson
+uid: erin
+cn: Erin Engineer
+sn: Engineer
+displayName: Erin Engineer
+mail: erin@host-portal.local
+userPassword: {SSHA}dHqjnfp5K0AZEoCKOzdczuXWGSKMwnKc54Unog==
+
+dn: uid=frank,ou=people,dc=host-portal,dc=local
+objectClass: inetOrgPerson
+uid: frank
+cn: Frank Field
+sn: Field
+displayName: Frank Field
+mail: frank@host-portal.local
+userPassword: {SSHA}dHqjnfp5K0AZEoCKOzdczuXWGSKMwnKc54Unog==
+
+dn: cn=Portal Admins,ou=groups,dc=host-portal,dc=local
+objectClass: groupOfNames
+cn: Portal Admins
+member: uid=dave,ou=people,dc=host-portal,dc=local
+
+dn: cn=Staff,ou=groups,dc=host-portal,dc=local
+objectClass: groupOfNames
+cn: Staff
+member: uid=dave,ou=people,dc=host-portal,dc=local
+member: uid=erin,ou=people,dc=host-portal,dc=local
+member: uid=frank,ou=people,dc=host-portal,dc=local
+
+dn: cn=Approvers,ou=groups,dc=host-portal,dc=local
+objectClass: groupOfNames
+cn: Approvers
+member: uid=erin,ou=people,dc=host-portal,dc=local
