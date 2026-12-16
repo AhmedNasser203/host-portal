@@ -2,6 +2,7 @@ using System.Text.Json;
 using HostPortal.Audit;
 using HostPortal.Audit.Outbox;
 using HostPortal.Common.Paging;
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 namespace HostPortal.Host.AuditStore;
@@ -49,9 +50,12 @@ public sealed class AuditRecord
 }
 
 /// <summary>The portal's database: the central audit store and the portal's own audit outbox.</summary>
-public sealed class PortalDbContext(DbContextOptions<PortalDbContext> options) : DbContext(options)
+public sealed class PortalDbContext(DbContextOptions<PortalDbContext> options) : DbContext(options), IDataProtectionKeyContext
 {
     public DbSet<AuditRecord> AuditRecords => Set<AuditRecord>();
+
+    /// <summary>The keys that protect the portal's session cookie, when the database is PostgreSQL.</summary>
+    public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <Description>Creates the certificates a local container run needs: a private CA, the HTTPS certificate, and the identity server's and data protection's keys.</Description>
+  </PropertyGroup>
+</Project>

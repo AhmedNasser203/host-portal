@@ -4,7 +4,6 @@
     It only references the shared packages; nothing in the portal's code knows about it.
   -->
   <ItemGroup>
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\BuildingBlocks\HostPortal.ServiceDefaults\HostPortal.ServiceDefaults.csproj" />

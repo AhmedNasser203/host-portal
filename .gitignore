@@ -20,3 +20,6 @@ src/Host/HostPortal.Host/wwwroot/
 src/Systems/LeaveRequests.Api/wwwroot/
 src/Frontend/test-results/
 src/Frontend/playwright-report/
+
+# Secrets for docker compose (deploy/new-env.sh)
+.env

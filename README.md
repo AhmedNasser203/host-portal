@@ -127,6 +127,78 @@ To try the demo system: sign in as `bob`, open **Leave requests** and ask for a 
 `alice`, open **To approve** and approve it. Sign back in as `bob`: the bell shows the decision, the history shows
 who approved it, and `/api/audit` (as alice) lists `leave.submitted` and `leave.approved` from `leave-requests`.
 
+## Running in containers
+
+`compose.yaml` runs the whole portal the way production would: every app in its own container, HTTPS between all of
+them, PostgreSQL for every database, Redis, signing and cookie keys that survive restarts, and every setting and
+secret from the environment. The containers run as `Compose`, not `Development`, so all production checks apply.
+Docker with Compose v2 is the only prerequisite.
+
+```bash
+./deploy/new-env.sh        # once: writes .env with a random value for every secret (never commit it)
+docker compose up --build -d
+```
+
+Then open https://portal.localhost:7000 (identity is https://identity.localhost:7001). Browsers send `*.localhost`
+to this machine, and inside the network the same names point at the containers, so the identity server has one
+address for browsers and for the apps.
+
+The first run creates a private certificate authority, the server certificate, the identity server's signing and
+encryption certificates and the key that encrypts cookie keys, all in the `certs` volume. To stop the certificate
+warning, trust the CA once:
+
+```bash
+docker compose cp host:/certs/ca.crt ./portal-ca.crt
+# then add portal-ca.crt to your browser's or system's trusted roots
+```
+
+The demo users from Development also exist here (`deploy/settings/identity.json`, password `Passw0rd!`); remove
+that file for anything but a demo.
+
+One `deploy/Dockerfile` builds every app; it takes the project with `PROJECT` and `ASSEMBLY` build arguments, so a
+pipeline can build the images without Compose. Behind a proxy that inspects TLS, give the build the proxy's CA as
+a build secret named `extra_ca` (`docker build --secret id=extra_ca,src=/path/to/proxy-ca.crt ...`, or
+`build.secrets` in a Compose override file) so npm and NuGet trust it.
+
+`docker compose down` keeps the data; `docker compose down -v` also deletes the databases, keys and certificates.
+
+### Databases
+
+Each app picks its engine with `Database:Provider`:
+
+| Value | Used for | Schema |
+| --- | --- | --- |
+| `Sqlite` (default) | A laptop and the tests. One file per app, nothing to install. | Created on start |
+| `PostgreSql` | Containers and production. Connection string `ConnectionStrings:<name>` (`identity`, `portal`, `orders`, `legacy`, `leave`, `audit-outbox`). | The identity server and the host run their EF Core migrations on start; the demo systems create their tables |
+
+PostgreSQL is the production choice because it is free and open source, runs the same in a container, on a VM or as
+a managed service on every cloud, and has first-class EF Core and OpenIddict support. SQL Server would also work
+through the same switch, with its own provider and migrations.
+
+The connection strings in `compose.yaml` end with `Gss Encryption Mode=Disable`, because the runtime image has no
+Kerberos library; leave it out if your PostgreSQL uses Kerberos and your image has `libgssapi-krb5-2`.
+
+Set `Database:MigrateOnStart=false` to run migrations from a pipeline instead. After changing `IdentityDbContext` or
+`PortalDbContext`, add a migration (a unit test fails until you do):
+
+```bash
+dotnet ef migrations add <Name> -p src/Identity/HostPortal.Identity -o Data/Migrations
+dotnet ef migrations add <Name> -p src/Host/HostPortal.Host -o AuditStore/Migrations
+```
+
+### Settings that matter in production
+
+| Setting | What it is |
+| --- | --- |
+| `ASPNETCORE_URLS`, `Kestrel:Certificates:Default:Path` and `:Password` | The HTTPS address and the server certificate |
+| `Identity:SigningCertificate:*`, `Identity:EncryptionCertificate:*` | The identity server's token keys; it refuses to start without them outside Development |
+| `DataProtection:Certificate:Path` and `:Password` | Encrypts the keys that protect cookies; required outside Development. `DataProtection:PreviousCertificate:*` keeps old keys readable after you rotate it |
+| `DataProtection:KeysPath` | Where an app without its own database keeps those keys (System B). Apps on PostgreSQL keep them in their database |
+| `Database:Provider`, `ConnectionStrings:*` | See above |
+| `ConnectionStrings:redis` | Cache and SignalR backplane |
+| `Gateway:KnownNetworks` / `Gateway:KnownProxies` | Where forwarded headers are trusted from (the gateway's network) |
+| `Clients:*`, `ServiceClient:ClientSecret`, `Portal:Systems:<id>:*` | Client secrets, system addresses, System B's shared secret and System C's API key |
+
 ## Adding a new system
 
 1. **Choose the sign-in mode.** Prefer `BearerToken`. Use `TrustedHeaders` for a legacy system that keeps its own
@@ -215,6 +287,9 @@ PORTAL_URL=https://localhost:7000 npm run e2e
   and a service client that may not exchange user tokens. The Leave requests tests sign real users in, exchange their
   tokens as the gateway does, and check the request, approval and notification flow and its rules (field errors,
   overlapping dates, balance, approvers only, no self-approval, portal token and missing role refused).
+- **Production setup tests**: the PostgreSQL migrations match the identity and portal models, the database engine
+  and its errors come from configuration, cookie keys must be stored and encrypted outside Development and are read
+  back after a restart, forwarded headers are trusted only from known networks, and HSTS is sent outside Development.
 - **Front-end unit tests** (Vitest): safe paths and hash routes, the bridge's message parsing, origin and window
   checks, theme sanitizing, and both ends of the bridge talking to each other.
 - **End-to-end tests** (Playwright): Leave requests mounted as a federated module sharing the shell's React, its
@@ -225,12 +300,15 @@ PORTAL_URL=https://localhost:7000 npm run e2e
 ## Before production
 
 - Replace every value marked `dev` or `change-me` in `appsettings.Development.json`; keep secrets in a secret
-  store, never in source control. Demo users and seeded secrets exist only in Development configuration.
+  store, never in source control. Demo users and seeded secrets exist only in Development configuration and in
+  the container demo's `deploy/settings/identity.json`.
 - Give the identity server real signing and encryption certificates (`Identity:SigningCertificate`,
   `Identity:EncryptionCertificate`); it refuses to start without them outside Development.
 - Replace the demo user store (`IPortalUserStore`) with your directory (Active Directory, a database, or an
   external identity provider federated into OpenIddict).
-- Move the identity and audit databases from SQLite to your database server, and add Redis for caching and as the
-  SignalR backplane when you run more than one host instance.
-- Set `Gateway:KnownProxies` in the systems to the host's addresses so forwarded headers are only trusted from it,
-  and keep the systems reachable only from the host's network.
+- Run on PostgreSQL (`Database:Provider=PostgreSql`, see "Running in containers"), with backups, and Redis for
+  caching and as the SignalR backplane when you run more than one host instance.
+- Use certificates from your own CA or a public one instead of the generated ones, and keep their passwords and
+  every other secret in a secret store that sets the environment variables; `.env` is for a local run only.
+- Set `Gateway:KnownNetworks` (or `Gateway:KnownProxies`) in the systems to the gateway's network so forwarded
+  headers are only trusted from it, and keep the systems reachable only from that network.

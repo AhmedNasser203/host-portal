@@ -16,6 +16,7 @@ Contents
 8. [The shared libraries at work](#8-the-shared-libraries-at-work)
 9. [Running it: Aspire and ports](#9-running-it-aspire-and-ports)
 10. [Micro-frontends: modules and the iframe bridge](#10-micro-frontends-modules-and-the-iframe-bridge)
+11. [Production setup: containers, databases and keys](#11-production-setup-containers-databases-and-keys)
 
 ---
 
@@ -607,4 +608,64 @@ The host serves `/assets/*` with a one-year immutable cache (file names carry a 
 `index.html` and `remoteEntry.js`, with `no-cache`, so a new build is picked up at once. The shell's pages get a
 content security policy that allows scripts, frames and connections only from the portal's own origin
 (`ShellHosting.cs`); `/systems/*` keeps whatever the system sends.
+
+## 11. Production setup: containers, databases and keys
+
+`compose.yaml` runs the same apps as Aspire, but the way production would: each app in a container built from
+`deploy/Dockerfile`, HTTPS everywhere, PostgreSQL and Redis, and every setting and secret from the environment
+(`.env`, written by `deploy/new-env.sh`). Nothing in the code changes between the two; only configuration does.
+
+```mermaid
+flowchart LR
+    Browser(["Browser"]) -- "https://portal.localhost:7000" --> Host
+    Browser -- "https://identity.localhost:7001" --> Id
+    subgraph net["network portal (172.30.0.0/24)"]
+        Certs["certs<br/>(runs once)"] -. "server, signing, encryption,<br/>data protection certificates" .-> Vol[("certs volume")]
+        Host["host<br/>alias portal.localhost"] -- "https" --> A["system-a"] & B["system-b"] & C["system-c"] & L["leave-requests"]
+        Host & A & B & L & Id -- "Npgsql" --> PG[("postgres<br/>identity, portal, orders,<br/>legacy, leave, system_c")]
+        C -- "audit outbox" --> PG
+        Host & A & B & C & L & Id --> R[("redis")]
+        Id["identity<br/>alias identity.localhost"]
+        B --> Keys[("system-b-keys volume")]
+    end
+    Vol -. "read-only" .-> Host & Id & A & B & C & L
+```
+
+**One address for the identity server.** Browsers resolve every `*.localhost` name to the machine itself, so
+`https://identity.localhost:7001` reaches the published port. Inside the network the same name is an alias of the
+identity container, which listens on the same port. The issuer in tokens is therefore the same for the browser, the
+host and the systems, and token validation needs no special cases.
+
+**Certificates.** The `certs` service (`tools/HostPortal.DevCertificates`) runs before every app. On the first run
+it creates a private CA, a server certificate for all the names above, the identity server's signing and encryption
+certificates, and the certificate that encrypts cookie keys. Later runs keep them and only reissue the server
+certificate when the names change. `ca-bundle.crt` (the system roots plus the private CA) is each app's
+`SSL_CERT_FILE`, so the apps trust each other over HTTPS. The CA's own key stays readable by the tool only. In a
+real deployment these files come from your own PKI instead, through the same settings.
+
+**Databases.** `HostPortal.Data` (`DatabaseExtensions.cs`) registers each app's `DbContext` on the engine that
+`Database:Provider` names. Before the app takes requests, a hosted service brings the schema up to date: on
+PostgreSQL the identity server and the host apply their EF Core migrations (`Data/Migrations`,
+`AuditStore/Migrations`); the demo systems and SQLite files are created if missing. Each app gets its own database.
+
+**Keys that survive restarts.** Cookies and antiforgery tokens are protected by ASP.NET Core data protection keys.
+`DataProtectionExtensions.cs` stores them in the app's own PostgreSQL database (the host and the identity server), or
+in `DataProtection:KeysPath` on a volume (System B, which has no database of its own here), and encrypts them with
+the data protection certificate. Outside Development an app refuses to start if its keys would be lost on restart or
+stored unencrypted. So a restart, or a second instance, keeps everybody signed in. The identity server's token keys
+are the signing and encryption certificates, so issued tokens also stay valid.
+
+**HTTPS and proxies.** Each app's Kestrel reads its certificate from `Kestrel:Certificates:Default`, and outside
+Development the host and the identity server send HSTS. The systems trust `X-Forwarded-*` headers only from
+`Gateway:KnownNetworks`, the gateway's network.
+
+| File | What it is |
+| --- | --- |
+| `deploy/Dockerfile` | Builds the front ends, publishes one app (`PROJECT`, `ASSEMBLY`) and runs it as a non-root user |
+| `compose.yaml` | The whole portal, its settings and volumes |
+| `deploy/new-env.sh` | Writes `.env` with random secrets |
+| `deploy/postgres/init.sql` | Creates one database per app |
+| `deploy/settings/identity.json` | The demo users for the container demo |
+| `tools/HostPortal.DevCertificates` | Makes the local CA and certificates |
+| `src/BuildingBlocks/HostPortal.Data` | Engine choice, migrations on start, data protection key storage |
 
