@@ -10,13 +10,15 @@ using HostPortal.Notifications;
 using HostPortal.ServiceDefaults;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 
 const string SystemName = "host-portal";
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddPortalServiceDefaults(SystemName);
-builder.Services.AddOptions<PortalOptions>().Bind(builder.Configuration.GetSection(PortalOptions.SectionName));
+builder.Services.AddOptions<PortalOptions>().Bind(builder.Configuration.GetSection(PortalOptions.SectionName)).ValidateOnStart();
+builder.Services.AddSingleton<IValidateOptions<PortalOptions>, PortalOptionsValidator>();
 
 // Central audit store, plus the portal's own outbox in the same database.
 builder.Services.AddDbContext<PortalDbContext>(options =>
@@ -33,6 +35,7 @@ builder.AddPortalAuthentication();
 builder.AddPortalGateway();
 
 var app = builder.Build();
+var contentSecurityPolicy = ShellHosting.ContentSecurityPolicy(app.Configuration["Identity:Authority"]);
 
 app.UsePortalDefaults();
 app.Use(async (context, next) =>
@@ -41,10 +44,12 @@ app.Use(async (context, next) =>
     context.Response.Headers.XContentTypeOptions = "nosniff";
     context.Response.Headers.XFrameOptions = "SAMEORIGIN";
     context.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+    // The portal's own pages get a strict policy; the systems behind the gateway send their own.
+    if (!context.Request.Path.StartsWithSegments("/systems"))
+        context.Response.Headers.ContentSecurityPolicy = contentSecurityPolicy;
     await next();
 });
-app.UseDefaultFiles();
-app.UseStaticFiles();
+app.UsePortalShell();
 app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();

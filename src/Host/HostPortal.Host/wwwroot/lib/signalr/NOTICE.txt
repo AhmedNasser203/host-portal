@@ -1,2 +1,0 @@
-Microsoft SignalR JavaScript client 8.0.7 (npm package @microsoft/signalr), MIT License, Copyright (c) .NET Foundation and Contributors.
-https://github.com/dotnet/aspnetcore/blob/main/LICENSE.txt

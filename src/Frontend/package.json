@@ -1,0 +1,34 @@
+{
+  "name": "host-portal-frontend",
+  "private": true,
+  "description": "The host portal's micro-frontends: the shell, the shared portal SDK and the federated system UIs.",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @host-portal/portal-sdk && npm run build -w @host-portal/shell && npm run build -w @host-portal/leave-requests-ui",
+    "watch": "npm run build -w @host-portal/portal-sdk && concurrently -n shell,leave \"npm run watch -w @host-portal/shell\" \"npm run watch -w @host-portal/leave-requests-ui\"",
+    "test": "vitest run",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "e2e": "playwright test"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@module-federation/vite": "^1.26.1",
+    "@playwright/test": "^1.66.0",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "concurrently": "^10.1.0",
+    "jsdom": "^31.3.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}

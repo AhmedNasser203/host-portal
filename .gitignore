@@ -11,3 +11,12 @@ obj/
 artifacts/
 TestResults/
 **/App_Data/
+
+# Front end: dependencies and build output. `npm run build` in src/Frontend writes the shell into the host's wwwroot
+# and the Leave requests module into that system's wwwroot.
+node_modules/
+src/Frontend/packages/*/dist/
+src/Host/HostPortal.Host/wwwroot/
+src/Systems/LeaveRequests.Api/wwwroot/
+src/Frontend/test-results/
+src/Frontend/playwright-report/

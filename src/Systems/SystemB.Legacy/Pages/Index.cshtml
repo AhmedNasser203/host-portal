@@ -12,7 +12,8 @@
         <span>with System B's own login form.</span>
     }
 </p>
-@if (Model.Message is not null) { <p><strong>@Model.Message</strong></p> }
+@if (Model.Message is not null) { <p data-portal-toast="@Model.Message"><strong>@Model.Message</strong></p> }
+<p>Going on holiday? <a href="/#/leave-requests" target="_top" data-portal-system="leave-requests">Ask for leave</a> in the Leave requests system.</p>
 <h2>Your records</h2>
 <table>
     <tr><th>#</th><th>Title</th><th>State</th><th></th></tr>

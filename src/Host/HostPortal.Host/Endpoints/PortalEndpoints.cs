@@ -31,6 +31,10 @@ public static class PortalEndpoints
             return Results.SignOut(new AuthenticationProperties { RedirectUri = "/" }, [PortalAuthSchemes.Cookie, PortalAuthSchemes.Oidc]);
         }).RequireAuthorization();
 
+        // Lets the shell find out whether to send the user to sign in, without a failing request in the console.
+        endpoints.MapGet("/api/session", (HttpContext context) => new { signedIn = context.User.Identity?.IsAuthenticated == true })
+            .AllowAnonymous();
+
         var api = endpoints.MapGroup("/api").RequireAuthorization();
 
         api.MapGet("/me", (IUserContext user) =>
@@ -68,8 +72,15 @@ public static class PortalEndpoints
             .Select(s => new SystemManifestEntry(
                 s.Key, s.Value.Name, s.Value.Description, s.Value.Icon,
                 $"/systems/{s.Key}{(s.Value.EntryPath.StartsWith('/') ? s.Value.EntryPath : "/" + s.Value.EntryPath)}",
-                s.Value.AuthMode))
+                s.Value.AuthMode,
+                $"/systems/{s.Key}",
+                Frontend(s.Key, s.Value.Frontend)))
             .ToList();
+
+    private static SystemFrontend Frontend(string id, PortalFrontendOptions frontend) =>
+        frontend.Type == SystemFrontendType.Federated
+            ? new SystemFrontend(SystemFrontendType.Federated, $"/systems/{id}{frontend.RemoteEntry}", frontend.RemoteName, frontend.ExposedModule)
+            : SystemFrontend.Iframe;
 
     internal static string SafeReturnUrl(string? returnUrl) =>
         !string.IsNullOrEmpty(returnUrl) && returnUrl.StartsWith('/') && !returnUrl.StartsWith("//") && !returnUrl.StartsWith("/\\")

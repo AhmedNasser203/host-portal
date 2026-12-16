@@ -1,0 +1,17 @@
+{
+  "name": "@host-portal/leave-requests-ui",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The Leave requests system's UI: a federated module the shell mounts, and a page of its own. Builds into the system's wwwroot.",
+  "scripts": {
+    "build": "vite build",
+    "watch": "vite build --watch",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@host-portal/portal-sdk": "^1.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
+}

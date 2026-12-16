@@ -4,12 +4,21 @@
     <meta charset="utf-8" />
     <title>System C · Reports</title>
     <style>
-        body { font-family: system-ui, sans-serif; margin: 1.5rem 2rem; color: #102a43; background: #f0f4f8; }
-        .card { background: #fff; border-radius: 10px; padding: 1rem 1.25rem; max-width: 760px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+        body { font-family: var(--portal-font, system-ui, sans-serif); margin: 1.5rem 2rem; color: var(--portal-text, #102a43); background: var(--portal-bg, #f0f4f8); }
+        .card { background: var(--portal-surface, #fff); border-radius: 10px; padding: 1rem 1.25rem; max-width: 760px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
         li { margin: .3rem 0; } .muted { color: #627d98; } .error { color: #c81e1e; }
         input, button { padding: .4rem .6rem; border-radius: 6px; border: 1px solid #9fb3c8; }
         button { background: #127fbf; color: #fff; border-color: #127fbf; cursor: pointer; }
     </style>
+<script>
+// In the portal shell, load the portal's iframe bridge so this page follows the portal's theme and the shell can size
+// the frame. On its own, the page does not need it.
+if (window.parent !== window) {
+    const bridge = document.createElement("script");
+    bridge.src = "/portal-bridge/v1.js";
+    document.head.append(bridge);
+}
+</script>
 </head>
 <body>
 <h1>System C · Reports</h1>
