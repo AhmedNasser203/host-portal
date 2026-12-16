@@ -7,6 +7,7 @@
     <Project Path="src/BuildingBlocks/HostPortal.Audit/HostPortal.Audit.csproj" />
     <Project Path="src/BuildingBlocks/HostPortal.Caching/HostPortal.Caching.csproj" />
     <Project Path="src/BuildingBlocks/HostPortal.Common/HostPortal.Common.csproj" />
+    <Project Path="src/BuildingBlocks/HostPortal.Data/HostPortal.Data.csproj" />
     <Project Path="src/BuildingBlocks/HostPortal.Exceptions/HostPortal.Exceptions.csproj" />
     <Project Path="src/BuildingBlocks/HostPortal.Logging/HostPortal.Logging.csproj" />
     <Project Path="src/BuildingBlocks/HostPortal.Notifications/HostPortal.Notifications.csproj" />
@@ -29,5 +30,8 @@
   <Folder Name="/tests/">
     <Project Path="tests/HostPortal.IntegrationTests/HostPortal.IntegrationTests.csproj" />
     <Project Path="tests/HostPortal.UnitTests/HostPortal.UnitTests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/HostPortal.DevCertificates/HostPortal.DevCertificates.csproj" />
   </Folder>
 </Solution>

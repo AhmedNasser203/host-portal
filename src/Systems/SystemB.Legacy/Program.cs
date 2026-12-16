@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using HostPortal.Audit;
 using HostPortal.Common.Security;
+using HostPortal.Data;
 using HostPortal.Logging;
 using HostPortal.Notifications;
 using HostPortal.Security;
@@ -13,9 +14,10 @@ using SystemB.Legacy.Legacy;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddPortalServiceDefaults(Program.SystemId);
-builder.Services.AddDbContext<LegacyDbContext>(options =>
-    options.UseSqlite(builder.Configuration.GetConnectionString("legacy") ?? "Data Source=system-b.db"));
+builder.AddPortalDbContext<LegacyDbContext>("legacy", "system-b.db");
 builder.AddPortalAudit<LegacyDbContext>(Program.SystemId);
+// Its own cookie and antiforgery keys, kept in DataProtection:KeysPath (a volume) so a restart signs nobody out.
+builder.AddPortalDataProtection(Program.SystemId);
 builder.AddPortalNotifications(Program.SystemId);
 builder.Services.AddSingleton<LegacyAccountDirectory>();
 
@@ -46,9 +48,6 @@ builder.Services.AddRazorPages(options =>
 });
 
 var app = builder.Build();
-
-using (var scope = app.Services.CreateScope())
-    scope.ServiceProvider.GetRequiredService<LegacyDbContext>().Database.EnsureCreated();
 
 app.UsePortalForwardedHeaders();
 app.UsePortalDefaults();

@@ -1,5 +1,6 @@
 using HostPortal.Audit;
 using HostPortal.Common.Security;
+using HostPortal.Data;
 using HostPortal.Logging;
 using HostPortal.Notifications;
 using HostPortal.Security;
@@ -12,8 +13,7 @@ using SystemA.Api.Data;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddPortalServiceDefaults(OrderEndpoints.SystemId);
-builder.Services.AddDbContext<OrdersDbContext>(options =>
-    options.UseSqlite(builder.Configuration.GetConnectionString("orders") ?? "Data Source=system-a.db"));
+builder.AddPortalDbContext<OrdersDbContext>("orders", "system-a.db");
 builder.AddPortalAudit<OrdersDbContext>(OrderEndpoints.SystemId);
 builder.AddPortalNotifications(OrderEndpoints.SystemId);
 
@@ -28,9 +28,6 @@ builder.Services.AddAuthorizationBuilder()
             .SelectMany(c => c.Value.Split(' ')).Contains(PortalScopes.SystemAApi)));
 
 var app = builder.Build();
-
-using (var scope = app.Services.CreateScope())
-    scope.ServiceProvider.GetRequiredService<OrdersDbContext>().Database.EnsureCreated();
 
 app.UsePortalForwardedHeaders();
 app.UsePortalDefaults();

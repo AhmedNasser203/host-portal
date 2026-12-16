@@ -1,0 +1,22 @@
+{
+  "//": "Demo users for the compose run only, mounted as appsettings.Compose.json. Real deployments use the company directory.",
+  "Users": {
+    "Users": [
+      {
+        "Id": "8c2f6a0e-1b6d-4d39-9d4f-5a1f0f3c0a01", "UserName": "alice", "DisplayName": "Alice Admin",
+        "Email": "alice@host-portal.local", "Password": "Passw0rd!",
+        "Roles": [ "portal-admin", "system-a-user", "system-b-user", "system-c-user", "leave-requests-user", "leave-requests-approver" ]
+      },
+      {
+        "Id": "8c2f6a0e-1b6d-4d39-9d4f-5a1f0f3c0a02", "UserName": "bob", "DisplayName": "Bob Builder",
+        "Email": "bob@host-portal.local", "Password": "Passw0rd!",
+        "Roles": [ "system-a-user", "system-b-user", "leave-requests-user" ]
+      },
+      {
+        "Id": "8c2f6a0e-1b6d-4d39-9d4f-5a1f0f3c0a03", "UserName": "carol", "DisplayName": "Carol Clerk",
+        "Email": "carol@host-portal.local", "Password": "Passw0rd!",
+        "Roles": [ "system-c-user" ]
+      }
+    ]
+  }
+}

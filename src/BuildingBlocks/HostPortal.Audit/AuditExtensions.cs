@@ -1,4 +1,5 @@
 using HostPortal.Audit.Outbox;
+using HostPortal.Data;
 using HostPortal.Security;
 using HostPortal.Security.ServiceTokens;
 using Microsoft.EntityFrameworkCore;
@@ -43,26 +44,15 @@ public static class AuditExtensions
         return builder;
     }
 
-    /// <summary>Audit for a system without its own database: the outbox gets a small SQLite file of its own.</summary>
+    /// <summary>
+    /// Audit for a system without its own database: the outbox gets a small database of its own, on the engine named
+    /// by <c>Database:Provider</c> (connection string <c>audit-outbox</c>; on SQLite a file next to the app by default).
+    /// </summary>
     public static IHostApplicationBuilder AddPortalAudit(this IHostApplicationBuilder builder, string systemName)
     {
-        var connectionString = builder.Configuration.GetConnectionString("audit-outbox")
-            ?? $"Data Source={Path.Combine(AppContext.BaseDirectory, $"{systemName}-audit-outbox.db")}";
-        builder.Services.AddDbContext<AuditOutboxDbContext>(options => options.UseSqlite(connectionString));
-        // Registered before the dispatcher so the table exists when it first runs.
-        builder.Services.AddHostedService<AuditOutboxInitializer>();
+        // Registered before the dispatcher, so the table exists when it first runs.
+        builder.AddPortalDbContext<AuditOutboxDbContext>("audit-outbox",
+            Path.Combine(AppContext.BaseDirectory, $"{systemName}-audit-outbox.db"));
         return builder.AddPortalAudit<AuditOutboxDbContext>(systemName);
     }
-}
-
-/// <summary>Creates the stand-alone outbox database on start-up.</summary>
-internal sealed class AuditOutboxInitializer(IServiceScopeFactory scopeFactory) : IHostedService
-{
-    public async Task StartAsync(CancellationToken cancellationToken)
-    {
-        using var scope = scopeFactory.CreateScope();
-        await scope.ServiceProvider.GetRequiredService<AuditOutboxDbContext>().Database.EnsureCreatedAsync(cancellationToken);
-    }
-
-    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }

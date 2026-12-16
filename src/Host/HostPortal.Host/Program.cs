@@ -1,4 +1,5 @@
 using HostPortal.Audit;
+using HostPortal.Data;
 using HostPortal.Host;
 using HostPortal.Host.AuditStore;
 using HostPortal.Host.Auth;
@@ -8,7 +9,6 @@ using HostPortal.Host.Gateway;
 using HostPortal.Logging;
 using HostPortal.Notifications;
 using HostPortal.ServiceDefaults;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 
@@ -21,9 +21,9 @@ builder.Services.AddOptions<PortalOptions>().Bind(builder.Configuration.GetSecti
 builder.Services.AddSingleton<IValidateOptions<PortalOptions>, PortalOptionsValidator>();
 
 // Central audit store, plus the portal's own outbox in the same database.
-builder.Services.AddDbContext<PortalDbContext>(options =>
-    options.UseSqlite(builder.Configuration.GetConnectionString("portal") ?? "Data Source=host-portal.db"));
-builder.Services.AddHostedService<PortalDatabaseInitializer>();
+// SQLite on a laptop, PostgreSQL in production (Database:Provider); migrated on start-up.
+builder.AddPortalDbContext<PortalDbContext>("portal", "host-portal.db");
+builder.AddPortalDataProtection<PortalDbContext>("host-portal");
 builder.AddPortalAudit<PortalDbContext>(SystemName);
 builder.Services.AddScoped<CentralAuditStore>();
 builder.Services.Replace(ServiceDescriptor.Scoped<IAuditSink, LocalAuditSink>());
@@ -37,7 +37,9 @@ builder.AddPortalGateway();
 var app = builder.Build();
 var contentSecurityPolicy = ShellHosting.ContentSecurityPolicy(app.Configuration["Identity:Authority"]);
 
+app.UsePortalForwardedHeaders();
 app.UsePortalDefaults();
+app.UsePortalHsts();
 app.Use(async (context, next) =>
 {
     // The shell frames systems from the same origin only.
@@ -67,15 +69,4 @@ namespace HostPortal.Host
 {
     /// <summary>Lets tests start this app with WebApplicationFactory.</summary>
     public sealed class HostEntryPoint;
-
-    internal sealed class PortalDatabaseInitializer(IServiceScopeFactory scopeFactory) : IHostedService
-    {
-        public async Task StartAsync(CancellationToken cancellationToken)
-        {
-            using var scope = scopeFactory.CreateScope();
-            await scope.ServiceProvider.GetRequiredService<PortalDbContext>().Database.EnsureCreatedAsync(cancellationToken);
-        }
-
-        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-    }
 }

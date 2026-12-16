@@ -1,0 +1,16 @@
+# Keep the build context small and free of local state.
+.git
+**/bin
+**/obj
+**/node_modules
+**/*.db
+**/*.db-shm
+**/*.db-wal
+**/TestResults
+.env
+src/Frontend/packages/*/dist
+src/Frontend/test-results
+src/Frontend/playwright-report
+# Front-end build output is rebuilt inside the image.
+src/Host/HostPortal.Host/wwwroot
+src/Systems/LeaveRequests.Api/wwwroot

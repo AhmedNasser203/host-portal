@@ -45,7 +45,7 @@ public sealed class ServiceClient
 }
 
 /// <summary>
-/// Creates the database and registers scopes and clients from configuration on start-up.
+/// Registers scopes and clients from configuration on start-up (the database is created or migrated just before).
 /// Existing clients are updated, so changing a redirect URI in configuration takes effect on restart.
 /// </summary>
 public sealed class ClientSeeder(IServiceScopeFactory scopeFactory, IOptions<ClientsOptions> options) : IHostedService
@@ -54,8 +54,6 @@ public sealed class ClientSeeder(IServiceScopeFactory scopeFactory, IOptions<Cli
     {
         using var scope = scopeFactory.CreateScope();
         var services = scope.ServiceProvider;
-        await services.GetRequiredService<IdentityDbContext>().Database.EnsureCreatedAsync(cancellationToken);
-
         await SeedScopesAsync(services.GetRequiredService<IOpenIddictScopeManager>(), options.Value, cancellationToken);
         await SeedClientsAsync(services.GetRequiredService<IOpenIddictApplicationManager>(), options.Value, cancellationToken);
     }

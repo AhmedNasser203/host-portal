@@ -1,6 +1,7 @@
 using System.Security.Cryptography.X509Certificates;
 using HostPortal.Audit;
 using HostPortal.Common.Security;
+using HostPortal.Data;
 using HostPortal.Identity.Data;
 using HostPortal.Identity.Endpoints;
 using HostPortal.Identity.Users;
@@ -17,13 +18,11 @@ var isLocal = builder.Environment.IsDevelopment() || builder.Environment.IsEnvir
 
 builder.AddPortalServiceDefaults(SystemName);
 
-builder.Services.AddDbContext<IdentityDbContext>(options =>
-{
-    options.UseSqlite(builder.Configuration.GetConnectionString("identity") ?? "Data Source=identity.db");
-    options.UseOpenIddict();
-});
+// SQLite on a laptop, PostgreSQL in production (Database:Provider). The schema is migrated before the seeder runs.
+builder.AddPortalDbContext<IdentityDbContext>("identity", "identity.db", options => options.UseOpenIddict());
+builder.AddPortalDataProtection<IdentityDbContext>("host-portal-identity");
 
-// The seeder creates the database, so it is registered before the audit outbox dispatcher that reads it.
+// The seeder needs the database, so it is registered before the audit outbox dispatcher that reads it.
 builder.Services.AddOptions<ClientsOptions>().Bind(builder.Configuration.GetSection(ClientsOptions.SectionName));
 builder.Services.AddHostedService<ClientSeeder>();
 builder.AddPortalAudit<IdentityDbContext>(SystemName);
@@ -109,7 +108,9 @@ builder.Services.AddOpenIddict()
 
 var app = builder.Build();
 
+app.UsePortalForwardedHeaders();
 app.UsePortalDefaults();
+app.UsePortalHsts();
 app.UseStaticFiles();
 app.UseRouting();
 app.UseAuthentication();

@@ -1,0 +1,182 @@
+# A production-shaped run of the whole portal on one machine: HTTPS between everything, PostgreSQL, Redis,
+# persistent signing and cookie keys, and every setting from the environment.
+#
+#   ./deploy/new-env.sh          # once: writes .env with random secrets
+#   docker compose up --build    # then open https://portal.localhost:7000
+#
+# Browsers resolve *.localhost to this machine, and inside the network the same names point at the containers, so
+# the identity server has one address for both. Trust certs/ca.crt (docker compose cp certs:/certs/ca.crt .) to
+# avoid the browser's certificate warning. See "Running in containers" in the README.
+name: host-portal
+
+x-build: &build
+  context: .
+  dockerfile: deploy/Dockerfile
+
+x-app: &app
+  restart: unless-stopped
+  networks: [portal]
+  depends_on:
+    certs: { condition: service_completed_successfully }
+    postgres: { condition: service_healthy }
+    redis: { condition: service_started }
+
+x-env: &env
+  # "Compose" is not Development, so every production check applies (certificates, keys, HTTPS, HSTS).
+  ASPNETCORE_ENVIRONMENT: Compose
+  ASPNETCORE_Kestrel__Certificates__Default__Path: /certs/server.pfx
+  ASPNETCORE_Kestrel__Certificates__Default__Password: ${CERT_PASSWORD:?run deploy/new-env.sh first}
+  SSL_CERT_FILE: /certs/ca-bundle.crt
+  Database__Provider: PostgreSql
+  ConnectionStrings__redis: redis:6379
+  Identity__Authority: https://identity.localhost:7001
+  ServiceClient__Authority: https://identity.localhost:7001
+  Audit__CentralStoreUrl: https://portal.localhost:7000
+  Notifications__HostUrl: https://portal.localhost:7000
+  DataProtection__Certificate__Path: /certs/data-protection.pfx
+  DataProtection__Certificate__Password: ${CERT_PASSWORD}
+  # Forwarded headers are trusted only from the portal's own network (the gateway).
+  Gateway__KnownNetworks__0: 172.30.0.0/24
+
+services:
+  certs:
+    build: { <<: *build, args: { PROJECT: tools/HostPortal.DevCertificates/HostPortal.DevCertificates.csproj, ASSEMBLY: HostPortal.DevCertificates } }
+    image: host-portal/dev-certificates
+    # Writes into the shared volume once; existing keys are kept on later runs.
+    user: "0"
+    environment:
+      CERT_PASSWORD: ${CERT_PASSWORD:?run deploy/new-env.sh first}
+      HOSTNAMES: localhost,portal.localhost,identity.localhost,system-a,system-b,system-c,leave-requests
+    volumes: [certs:/certs]
+    restart: "no"
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: portal
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run deploy/new-env.sh first}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U portal"]
+      interval: 3s
+      retries: 20
+    networks: [portal]
+    restart: unless-stopped
+
+  redis:
+    image: redis:8-alpine
+    networks: [portal]
+    restart: unless-stopped
+
+  identity:
+    <<: *app
+    build: { <<: *build, args: { PROJECT: src/Identity/HostPortal.Identity/HostPortal.Identity.csproj, ASSEMBLY: HostPortal.Identity } }
+    image: host-portal/identity
+    ports: ["7001:7001"]
+    networks:
+      portal: { aliases: [identity.localhost] }
+    volumes:
+      - certs:/certs:ro
+      - ./deploy/settings/identity.json:/app/appsettings.Compose.json:ro
+    environment:
+      <<: *env
+      ASPNETCORE_URLS: https://+:7001
+      ConnectionStrings__identity: Host=postgres;Database=identity;Username=portal;Password=${POSTGRES_PASSWORD};Gss Encryption Mode=Disable
+      Identity__SigningCertificate__Path: /certs/signing.pfx
+      Identity__SigningCertificate__Password: ${CERT_PASSWORD}
+      Identity__EncryptionCertificate__Path: /certs/encryption.pfx
+      Identity__EncryptionCertificate__Password: ${CERT_PASSWORD}
+      Clients__HostPortal__ClientSecret: ${HOST_PORTAL_CLIENT_SECRET:?run deploy/new-env.sh first}
+      Clients__HostPortal__BaseUrls__0: https://portal.localhost:7000
+      Clients__Services__0__ClientId: identity-service
+      Clients__Services__0__ClientSecret: ${IDENTITY_SERVICE_SECRET}
+      Clients__Services__1__ClientId: system-a-service
+      Clients__Services__1__ClientSecret: ${SYSTEM_A_SERVICE_SECRET}
+      Clients__Services__2__ClientId: system-b-service
+      Clients__Services__2__ClientSecret: ${SYSTEM_B_SERVICE_SECRET}
+      Clients__Services__3__ClientId: system-c-service
+      Clients__Services__3__ClientSecret: ${SYSTEM_C_SERVICE_SECRET}
+      Clients__Services__4__ClientId: leave-requests-service
+      Clients__Services__4__ClientSecret: ${LEAVE_REQUESTS_SERVICE_SECRET}
+      ServiceClient__ClientSecret: ${IDENTITY_SERVICE_SECRET}
+
+  host:
+    <<: *app
+    build: { <<: *build, args: { PROJECT: src/Host/HostPortal.Host/HostPortal.Host.csproj, ASSEMBLY: HostPortal.Host } }
+    image: host-portal/host
+    ports: ["7000:7000"]
+    networks:
+      portal: { aliases: [portal.localhost] }
+    volumes: [certs:/certs:ro]
+    environment:
+      <<: *env
+      ASPNETCORE_URLS: https://+:7000
+      ConnectionStrings__portal: Host=postgres;Database=portal;Username=portal;Password=${POSTGRES_PASSWORD};Gss Encryption Mode=Disable
+      Identity__ClientSecret: ${HOST_PORTAL_CLIENT_SECRET}
+      Portal__Systems__system-a__Destination: https://system-a:7101
+      Portal__Systems__system-b__Destination: https://system-b:7102
+      Portal__Systems__system-b__SharedSecret: ${SYSTEM_B_SHARED_SECRET:?run deploy/new-env.sh first}
+      Portal__Systems__system-c__Destination: https://system-c:7103
+      Portal__Systems__system-c__ApiKey: ${SYSTEM_C_API_KEY:?run deploy/new-env.sh first}
+      Portal__Systems__leave-requests__Destination: https://leave-requests:7104
+
+  system-a:
+    <<: *app
+    build: { <<: *build, args: { PROJECT: src/Systems/SystemA.Api/SystemA.Api.csproj, ASSEMBLY: SystemA.Api } }
+    image: host-portal/system-a
+    volumes: [certs:/certs:ro]
+    environment:
+      <<: *env
+      ASPNETCORE_URLS: https://+:7101
+      ConnectionStrings__orders: Host=postgres;Database=orders;Username=portal;Password=${POSTGRES_PASSWORD};Gss Encryption Mode=Disable
+      ServiceClient__ClientSecret: ${SYSTEM_A_SERVICE_SECRET}
+
+  system-b:
+    <<: *app
+    build: { <<: *build, args: { PROJECT: src/Systems/SystemB.Legacy/SystemB.Legacy.csproj, ASSEMBLY: SystemB.Legacy } }
+    image: host-portal/system-b
+    volumes: [certs:/certs:ro, system-b-keys:/keys]
+    environment:
+      <<: *env
+      ASPNETCORE_URLS: https://+:7102
+      ConnectionStrings__legacy: Host=postgres;Database=legacy;Username=portal;Password=${POSTGRES_PASSWORD};Gss Encryption Mode=Disable
+      ServiceClient__ClientSecret: ${SYSTEM_B_SERVICE_SECRET}
+      Gateway__SharedSecret: ${SYSTEM_B_SHARED_SECRET}
+      DataProtection__KeysPath: /keys
+
+  system-c:
+    <<: *app
+    build: { <<: *build, args: { PROJECT: src/Systems/SystemC.Api/SystemC.Api.csproj, ASSEMBLY: SystemC.Api } }
+    image: host-portal/system-c
+    volumes: [certs:/certs:ro]
+    environment:
+      <<: *env
+      ASPNETCORE_URLS: https://+:7103
+      ConnectionStrings__audit-outbox: Host=postgres;Database=system_c;Username=portal;Password=${POSTGRES_PASSWORD};Gss Encryption Mode=Disable
+      ServiceClient__ClientSecret: ${SYSTEM_C_SERVICE_SECRET}
+      ApiKeys__Clients__0__ClientId: host-portal-gateway
+      ApiKeys__Clients__0__KeySha256: ${SYSTEM_C_API_KEY_SHA256:?run deploy/new-env.sh first}
+      ApiKeys__Clients__0__MayActForUsers: "true"
+
+  leave-requests:
+    <<: *app
+    build: { <<: *build, args: { PROJECT: src/Systems/LeaveRequests.Api/LeaveRequests.Api.csproj, ASSEMBLY: LeaveRequests.Api } }
+    image: host-portal/leave-requests
+    volumes: [certs:/certs:ro]
+    environment:
+      <<: *env
+      ASPNETCORE_URLS: https://+:7104
+      ConnectionStrings__leave: Host=postgres;Database=leave;Username=portal;Password=${POSTGRES_PASSWORD};Gss Encryption Mode=Disable
+      ServiceClient__ClientSecret: ${LEAVE_REQUESTS_SERVICE_SECRET}
+
+networks:
+  portal:
+    ipam:
+      config: [{ subnet: 172.30.0.0/24 }]
+
+volumes:
+  certs:
+  pgdata:
+  system-b-keys:

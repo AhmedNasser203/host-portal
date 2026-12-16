@@ -1,5 +1,6 @@
 using HostPortal.Audit;
 using HostPortal.Common.Security;
+using HostPortal.Data;
 using HostPortal.Logging;
 using HostPortal.Notifications;
 using HostPortal.Security;
@@ -15,8 +16,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Step 4 of "Adding a new system" in the README: the shared defaults, audit, notifications and the sign-in mode.
 builder.AddPortalServiceDefaults(LeaveEndpoints.SystemId);
-builder.Services.AddDbContext<LeaveDbContext>(options =>
-    options.UseSqlite(builder.Configuration.GetConnectionString("leave") ?? "Data Source=leave-requests.db"));
+builder.AddPortalDbContext<LeaveDbContext>("leave", "leave-requests.db");
 builder.AddPortalAudit<LeaveDbContext>(LeaveEndpoints.SystemId);
 builder.AddPortalNotifications(LeaveEndpoints.SystemId);
 
@@ -37,9 +37,6 @@ builder.Services.AddAuthorizationBuilder()
         .RequireRole(LeaveEndpoints.ApproverRole));
 
 var app = builder.Build();
-
-using (var scope = app.Services.CreateScope())
-    scope.ServiceProvider.GetRequiredService<LeaveDbContext>().Database.EnsureCreated();
 
 app.UsePortalForwardedHeaders();
 app.UsePortalDefaults();
