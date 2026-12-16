@@ -4,11 +4,16 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Web;
+using System.Collections.Concurrent;
+using HostPortal.Common.Contracts;
 using HostPortal.Identity;
+using HostPortal.Notifications.Channels;
+using LeaveRequests.Api.Data;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using SystemA.Api.Data;
 
 namespace HostPortal.IntegrationTests;
@@ -27,6 +32,10 @@ public sealed partial class PortalFixture : IAsyncLifetime
 
     public WebApplicationFactory<IdentityEntryPoint> Identity { get; private set; } = null!;
     public WebApplicationFactory<OrdersDbContext> SystemA { get; private set; } = null!;
+    public WebApplicationFactory<LeaveDbContext> LeaveRequests { get; private set; } = null!;
+
+    /// <summary>In-app notifications the leave system tried to push to the portal, newest last.</summary>
+    public ConcurrentQueue<PortalNotification> LeaveNotifications { get; } = new();
 
     public Task InitializeAsync()
     {
@@ -44,12 +53,20 @@ public sealed partial class PortalFixture : IAsyncLifetime
             Setting(web, "Users:Users:0:Email", "alice@host-portal.local");
             Setting(web, "Users:Users:0:Password", "Passw0rd!");
             Setting(web, "Users:Users:0:Roles:0", "system-a-user");
+            Setting(web, "Users:Users:0:Roles:1", "leave-requests-user");
+            Setting(web, "Users:Users:0:Roles:2", "leave-requests-approver");
             Setting(web, "Users:Users:1:Id", "user-carol");
             Setting(web, "Users:Users:1:UserName", "carol");
             Setting(web, "Users:Users:1:DisplayName", "Carol Clerk");
             Setting(web, "Users:Users:1:Email", "carol@host-portal.local");
             Setting(web, "Users:Users:1:Password", "Passw0rd!");
             Setting(web, "Users:Users:1:Roles:0", "system-c-user");
+            Setting(web, "Users:Users:2:Id", "user-bob");
+            Setting(web, "Users:Users:2:UserName", "bob");
+            Setting(web, "Users:Users:2:DisplayName", "Bob Builder");
+            Setting(web, "Users:Users:2:Email", "bob@host-portal.local");
+            Setting(web, "Users:Users:2:Password", "Passw0rd!");
+            Setting(web, "Users:Users:2:Roles:0", "leave-requests-user");
         });
         _ = Identity.Server; // start it and seed the clients
 
@@ -62,13 +79,37 @@ public sealed partial class PortalFixture : IAsyncLifetime
             web.ConfigureServices(services => services.Configure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme,
                 options => options.BackchannelHttpHandler = Identity.Server.CreateHandler()));
         });
+
+        LeaveRequests = new WebApplicationFactory<LeaveDbContext>().WithWebHostBuilder(web =>
+        {
+            web.UseEnvironment("Testing");
+            Setting(web, "Identity:Authority", "http://localhost");
+            Setting(web, "ConnectionStrings:leave", $"Data Source={Path.Combine(_dataDirectory, "leave-requests.db")}");
+            web.ConfigureServices(services =>
+            {
+                services.Configure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme,
+                    options => options.BackchannelHttpHandler = Identity.Server.CreateHandler());
+                // The portal is not running here, so in-app notifications are recorded instead of posted to it.
+                services.Replace(ServiceDescriptor.Singleton<IInAppPublisher>(new RecordingPublisher(LeaveNotifications)));
+            });
+        });
         return Task.CompletedTask;
+    }
+
+    private sealed class RecordingPublisher(ConcurrentQueue<PortalNotification> sent) : IInAppPublisher
+    {
+        public Task PublishAsync(PortalNotification notification, CancellationToken cancellationToken)
+        {
+            sent.Enqueue(notification);
+            return Task.CompletedTask;
+        }
     }
 
     private static void Setting(IWebHostBuilder web, string key, string value) => web.UseSetting(key, value);
 
     public async Task DisposeAsync()
     {
+        await LeaveRequests.DisposeAsync();
         await SystemA.DisposeAsync();
         await Identity.DisposeAsync();
         try { Directory.Delete(_dataDirectory, recursive: true); } catch (IOException) { }
@@ -120,7 +161,11 @@ public sealed partial class PortalFixture : IAsyncLifetime
         }, "host-portal", PortalClientSecret);
     }
 
-    public async Task<JsonElement> ExchangeForSystemAAsync(string portalAccessToken)
+    public Task<JsonElement> ExchangeForSystemAAsync(string portalAccessToken) =>
+        ExchangeAsync(portalAccessToken, "system-a", "system-a.api");
+
+    /// <summary>Does what the gateway does for a BearerToken system: trades the portal token for one meant only for that system.</summary>
+    public async Task<JsonElement> ExchangeAsync(string portalAccessToken, string audience, string scope)
     {
         return await TokenRequestAsync(new Dictionary<string, string>
         {
@@ -128,8 +173,8 @@ public sealed partial class PortalFixture : IAsyncLifetime
             ["subject_token"] = portalAccessToken,
             ["subject_token_type"] = "urn:ietf:params:oauth:token-type:access_token",
             ["requested_token_type"] = "urn:ietf:params:oauth:token-type:access_token",
-            ["audience"] = "system-a",
-            ["scope"] = "system-a.api",
+            ["audience"] = audience,
+            ["scope"] = scope,
         }, "host-portal", PortalClientSecret);
     }
 

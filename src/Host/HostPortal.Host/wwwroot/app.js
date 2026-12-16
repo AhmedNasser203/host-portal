@@ -3,7 +3,7 @@
 (() => {
     "use strict";
 
-    const icons = { chart: "📊", archive: "🗄️", key: "🔑", app: "🧩" };
+    const icons = { chart: "📊", archive: "🗄️", key: "🔑", calendar: "📅", people: "👥", document: "📄", box: "📦", app: "🧩" };
     const authModes = { BearerToken: "OIDC token", TrustedHeaders: "Signed headers", ApiKey: "API key" };
     const state = { manifest: null, notifications: [], unread: 0 };
     const $ = (id) => document.getElementById(id);

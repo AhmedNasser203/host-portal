@@ -11,7 +11,8 @@ flowchart LR
     Host -- "token exchange → JWT (aud=system-a)" --> A["System A<br/>modern API"]
     Host -- "HMAC-signed X-Portal-* headers" --> B["System B<br/>legacy app, own login"]
     Host -- "API key + user headers" --> C["System C<br/>API key only"]
-    A & B & C -- "audit events, notifications<br/>(client-credentials token)" --> Host
+    Host -- "token exchange → JWT (aud=leave-requests)" --> L["Leave requests<br/>demo business system"]
+    A & B & C & L -- "audit events, notifications<br/>(client-credentials token)" --> Host
     Host -- "SignalR" --> Browser
 ```
 
@@ -24,9 +25,11 @@ flowchart LR
 | `src/Systems/SystemA.Api` | Example of a modern system that trusts the identity server directly (JWT bearer). |
 | `src/Systems/SystemB.Legacy` | Example of a legacy system with its own users and login form. The gateway's signed headers are translated into its own session. |
 | `src/Systems/SystemC.Api` | Example of a system that only understands API keys. |
+| `src/Systems/LeaveRequests.Api` | A realistic demo system, added the way the "Adding a new system" steps describe: employees ask for leave, approvers approve or reject, with its own database, rules, page, audit trail and notifications. |
+| `docs/ARCHITECTURE.md` | Diagrams of how the code fits together and how each request flows. |
 | `src/BuildingBlocks/*` | The shared libraries, packaged as NuGet packages (see below). |
 | `src/AppHost/HostPortal.AppHost` | .NET Aspire app host: runs everything plus Redis, with the dashboard for logs, traces and metrics. |
-| `tests/` | Unit tests and in-memory integration tests (sign-in, token exchange, System A). |
+| `tests/` | Unit tests and in-memory integration tests (sign-in, token exchange, System A, Leave requests). |
 
 ## Shared libraries
 
@@ -91,6 +94,7 @@ dotnet run --project src/Host/HostPortal.Host            # https://localhost:700
 dotnet run --project src/Systems/SystemA.Api             # https://localhost:7101
 dotnet run --project src/Systems/SystemB.Legacy          # https://localhost:7102
 dotnet run --project src/Systems/SystemC.Api             # https://localhost:7103
+dotnet run --project src/Systems/LeaveRequests.Api       # https://localhost:7104
 ```
 
 Then open https://localhost:7000.
@@ -99,11 +103,15 @@ Demo users (Development only, password `Passw0rd!` for all):
 
 | User | Roles | Sees |
 | --- | --- | --- |
-| `alice` | `portal-admin`, all system roles | Systems A, B and C, and the audit log at `/api/audit` |
-| `bob` | `system-a-user`, `system-b-user` | Systems A and B |
+| `alice` | `portal-admin`, all system roles, `leave-requests-approver` | Every system, the audit log at `/api/audit`, and leave requests to approve |
+| `bob` | `system-a-user`, `system-b-user`, `leave-requests-user` | Systems A, B and Leave requests (can ask for leave, cannot approve) |
 | `carol` | `system-c-user` | System C |
 
 System B's own login form also works when it is opened directly: `alice.b` or `bob.b`, password `Legacy1!`.
+
+To try the demo system: sign in as `bob`, open **Leave requests** and ask for a few days off. Sign out, sign in as
+`alice`, open **To approve** and approve it. Sign back in as `bob`: the bell shows the decision, the history shows
+who approved it, and `/api/audit` (as alice) lists `leave.submitted` and `leave.approved` from `leave-requests`.
 
 ## Adding a new system
 
@@ -112,8 +120,10 @@ System B's own login form also works when it is opened directly: `alice.b` or `b
 2. **Register it in the identity server** (`src/Identity/HostPortal.Identity/appsettings.json`):
    - add a service client `{ "ClientId": "system-x-service", "ClientSecret": "..." }` under `Clients:Services`, so it
      can send audit events and notifications;
-   - for `BearerToken`, add its audience (`system-x`) to `Clients:ExchangeAudiences`, and its API scope in
-     `ClientSeeder` and `RegisterScopes` if it needs one.
+   - for `BearerToken`, add `{ "Audience": "system-x", "Scope": "system-x.api", "DisplayName": "System X" }` to
+     `Clients:ApiResources`. The scope and audience are registered and granted to the portal from there, with no
+     code change;
+   - give the users who need it the role (`system-x-user`) in your user store.
 3. **Register it in the host** under `Portal:Systems` (`src/Host/HostPortal.Host/appsettings.json`):
 
    ```json
@@ -129,6 +139,7 @@ System B's own login form also works when it is opened directly: `alice.b` or `b
    }
    ```
 
+   `Icon` is one of `orders`, `archive`, `reports`, `calendar`, `people`, `document` or `box`.
    For `TrustedHeaders` set `SharedSecret` (32+ random characters, from your secret store); for `ApiKey` set `ApiKey`.
    The system then appears in the menu of everyone with the role and is reachable at `/systems/system-x/`.
 4. **In the system**, reference the packages and add:
@@ -151,7 +162,9 @@ System B's own login form also works when it is opened directly: `alice.b` or `b
 5. **Use relative URLs** in the system's pages (`api/orders`, not `/api/orders`) so they work under
    `/systems/system-x/`, and send `X-CSRF: 1` on script calls that change data.
 
-The three example systems are the reference for each mode.
+The three example systems are the reference for each mode. `LeaveRequests.Api` is a complete worked example:
+it was added with only these five steps (configuration in the identity server, the host and the AppHost, and no
+code change in the portal).
 
 ## Tests
 
@@ -163,7 +176,9 @@ dotnet test
   schemes, ProblemDetails, the gateway's cookie and header stripping, menu filtering and return URLs.
 - **Integration tests** run the real identity server and System A in memory: discovery, a full code + PKCE
   sign-in, token exchange, System A accepting the exchanged token and refusing the portal token, a missing role,
-  and a service client that may not exchange user tokens.
+  and a service client that may not exchange user tokens. The Leave requests tests sign real users in, exchange their
+  tokens as the gateway does, and check the request, approval and notification flow and its rules (field errors,
+  overlapping dates, balance, approvers only, no self-approval, portal token and missing role refused).
 
 ## Before production
 

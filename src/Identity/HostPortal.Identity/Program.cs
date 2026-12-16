@@ -62,13 +62,15 @@ builder.Services.AddOpenIddict()
             .AllowClientCredentialsFlow()
             .AllowTokenExchangeFlow();
 
-        options.RegisterScopes(
+        // Systems that accept portal tokens come from configuration (Clients:ApiResources), so adding one needs no code.
+        var apiResources = builder.Configuration.GetSection(ClientsOptions.SectionName).Get<ClientsOptions>()?.ApiResources ?? [];
+        options.RegisterScopes([
             Scopes.Email, Scopes.Profile, Scopes.Roles, Scopes.OfflineAccess,
-            PortalScopes.HostPortalApi, PortalScopes.PortalInternal, PortalScopes.SystemAApi);
-
-        // Systems the gateway may ask a token for during token exchange (the "audience" parameter).
-        options.RegisterAudiences(builder.Configuration.GetSection("Clients:ExchangeAudiences").Get<string[]>()
-            ?? [PortalScopes.SystemAResource]);
+            PortalScopes.HostPortalApi, PortalScopes.PortalInternal,
+            .. apiResources.Select(r => r.Scope)]);
+        // The audiences the gateway may ask for during token exchange.
+        if (apiResources.Count > 0)
+            options.RegisterAudiences([.. apiResources.Select(r => r.Audience)]);
 
         options.SetAccessTokenLifetime(TimeSpan.FromMinutes(15))
             .SetRefreshTokenLifetime(TimeSpan.FromHours(8));

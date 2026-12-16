@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!--
+    A demo business system plugged into the host portal by following the README's "Adding a new system" steps.
+    It only references the shared packages; nothing in the portal's code knows about it.
+  -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\BuildingBlocks\HostPortal.ServiceDefaults\HostPortal.ServiceDefaults.csproj" />
+    <ProjectReference Include="..\..\BuildingBlocks\HostPortal.Audit\HostPortal.Audit.csproj" />
+    <ProjectReference Include="..\..\BuildingBlocks\HostPortal.Notifications\HostPortal.Notifications.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="HostPortal.IntegrationTests" />
+  </ItemGroup>
+</Project>

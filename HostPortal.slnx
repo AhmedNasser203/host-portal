@@ -21,6 +21,7 @@
     <Project Path="src/Identity/HostPortal.Identity/HostPortal.Identity.csproj" />
   </Folder>
   <Folder Name="/src/Systems/">
+    <Project Path="src/Systems/LeaveRequests.Api/LeaveRequests.Api.csproj" />
     <Project Path="src/Systems/SystemA.Api/SystemA.Api.csproj" />
     <Project Path="src/Systems/SystemB.Legacy/SystemB.Legacy.csproj" />
     <Project Path="src/Systems/SystemC.Api/SystemC.Api.csproj" />

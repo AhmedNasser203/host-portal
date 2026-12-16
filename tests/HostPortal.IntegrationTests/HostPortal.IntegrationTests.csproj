@@ -14,5 +14,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Identity\HostPortal.Identity\HostPortal.Identity.csproj" />
     <ProjectReference Include="..\..\src\Systems\SystemA.Api\SystemA.Api.csproj" />
+    <ProjectReference Include="..\..\src\Systems\LeaveRequests.Api\LeaveRequests.Api.csproj" />
   </ItemGroup>
 </Project>
