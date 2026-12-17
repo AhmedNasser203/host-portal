@@ -2,6 +2,8 @@ using HostPortal.Common.Contracts;
 using HostPortal.Common.Security;
 using HostPortal.Exceptions;
 using HostPortal.Host.Configuration;
+using HostPortal.Host.Systems;
+using Microsoft.AspNetCore.Authorization;
 using HostPortal.Security.TrustedHeaders;
 using Microsoft.Extensions.Options;
 using Yarp.ReverseProxy.Configuration;
@@ -12,8 +14,8 @@ namespace HostPortal.Host.Gateway;
 
 /// <summary>
 /// The gateway: every system is reached at <c>/systems/{id}/...</c> on the portal's own origin. Routes are built
-/// from <see cref="PortalOptions"/>. Each route requires the system's role, and a transform signs the user in to the
-/// system the way that system understands.
+/// from <see cref="PortalOptions"/>. Each route requires the system's role (as an admin may have changed it, see
+/// <see cref="SystemRegistry"/>), and a transform signs the user in to the system the way that system understands.
 /// </summary>
 public static class GatewaySetup
 {
@@ -30,13 +32,9 @@ public static class GatewaySetup
 
         foreach (var (id, system) in portal.Systems)
         {
+            // The role and whether the system is switched on are read on each request, so admins can change them.
             var policy = PolicyPrefix + id;
-            authorization.AddPolicy(policy, p =>
-            {
-                p.RequireAuthenticatedUser();
-                if (!string.IsNullOrEmpty(system.RequiredRole))
-                    p.RequireRole(system.RequiredRole);
-            });
+            authorization.AddPolicy(policy, p => p.RequireAuthenticatedUser().AddRequirements(new SystemAccessRequirement(id)));
 
             routes.Add(new RouteConfig
             {
@@ -63,6 +61,8 @@ public static class GatewaySetup
             });
         }
 
+        builder.Services.AddSingleton<SystemRegistry>();
+        builder.Services.AddSingleton<IAuthorizationHandler, SystemAccessHandler>();
         builder.Services.AddSingleton<SystemTokenService>();
         builder.Services.AddReverseProxy()
             .LoadFromMemory(routes, clusters)

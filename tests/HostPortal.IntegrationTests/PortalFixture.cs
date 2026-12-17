@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using System.Web;
 using System.Collections.Concurrent;
 using HostPortal.Common.Contracts;
+using HostPortal.Host;
 using HostPortal.Identity;
 using HostPortal.Identity.Users.Ldap;
 using HostPortal.MockOidc;
@@ -118,6 +119,12 @@ public sealed partial class PortalFixture : IAsyncLifetime
             Setting(web, "Users:Users:2:Email", "bob@host-portal.local");
             Setting(web, "Users:Users:2:Password", "Passw0rd!");
             Setting(web, "Users:Users:2:Roles:0", "leave-requests-user");
+            // Only the admin tests use Dan, because they switch the account off.
+            Setting(web, "Users:Users:3:Id", "user-dan");
+            Setting(web, "Users:Users:3:UserName", "dan");
+            Setting(web, "Users:Users:3:DisplayName", "Dan Driver");
+            Setting(web, "Users:Users:3:Password", "Passw0rd!");
+            Setting(web, "Users:Users:3:Roles:0", "system-a-user");
         });
         _ = Identity.Server; // start it and seed the clients
 
@@ -158,8 +165,56 @@ public sealed partial class PortalFixture : IAsyncLifetime
 
     private static void Setting(IWebHostBuilder web, string key, string value) => web.UseSetting(key, value);
 
+    private WebApplicationFactory<HostEntryPoint>? _host;
+
+    /// <summary>
+    /// The host portal, talking to the identity server above. Requests sign in with <see cref="TestSignIn.Header"/>
+    /// carrying a portal access token from <see cref="SignInAsync(string, string)"/>, as the portal's cookie would.
+    /// </summary>
+    public WebApplicationFactory<HostEntryPoint> Host => _host ??= new WebApplicationFactory<HostEntryPoint>().WithWebHostBuilder(web =>
+    {
+        web.UseEnvironment("Testing");
+        Setting(web, "Identity:Authority", "http://localhost");
+        Setting(web, "Identity:ClientSecret", PortalClientSecret);
+        Setting(web, "ConnectionStrings:portal", $"Data Source={Path.Combine(_dataDirectory, "host-portal.db")}");
+        foreach (var system in new[] { "system-a", "system-b", "system-c", "leave-requests" })
+            Setting(web, $"Portal:Systems:{system}:Destination", $"http://{system}.test");
+        Setting(web, "Portal:Systems:system-b:SharedSecret", "integration-shared-secret-0123456789-0123456789");
+        Setting(web, "Portal:Systems:system-c:ApiKey", "integration-api-key");
+        Setting(web, "Portal:Roles:0", "auditor");
+        web.ConfigureServices(services =>
+        {
+            // Every call the host makes (token exchange, the identity admin API) reaches the in-memory identity server.
+            services.ConfigureAll<Microsoft.Extensions.Http.HttpClientFactoryOptions>(options =>
+                options.HttpMessageHandlerBuilderActions.Add(handler => handler.PrimaryHandler = Identity.Server.CreateHandler()));
+            services.Configure<Microsoft.AspNetCore.Authentication.OpenIdConnect.OpenIdConnectOptions>(
+                Microsoft.AspNetCore.Authentication.OpenIdConnect.OpenIdConnectDefaults.AuthenticationScheme,
+                options => options.BackchannelHttpHandler = Identity.Server.CreateHandler());
+            services.AddAuthentication().AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, TestSignIn>(TestSignIn.SchemeName, null);
+            services.PostConfigure<Microsoft.AspNetCore.Authentication.AuthenticationOptions>(options =>
+            {
+                options.DefaultScheme = TestSignIn.SchemeName;
+                options.DefaultAuthenticateScheme = TestSignIn.SchemeName;
+                options.DefaultChallengeScheme = TestSignIn.SchemeName;
+                options.DefaultForbidScheme = TestSignIn.SchemeName;
+            });
+        });
+    });
+
+    /// <summary>A client of the host portal signed in as the owner of <paramref name="portalTokens"/>.</summary>
+    public HttpClient HostClient(JsonElement portalTokens, bool csrf = true)
+    {
+        var client = Host.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        client.DefaultRequestHeaders.Add(TestSignIn.Header, portalTokens.GetProperty("access_token").GetString());
+        if (csrf)
+            client.DefaultRequestHeaders.Add("X-CSRF", "1");
+        return client;
+    }
+
     public async Task DisposeAsync()
     {
+        if (_host is not null)
+            await _host.DisposeAsync();
         await Partners.DisposeAsync();
         await StaffSso.DisposeAsync();
         await LeaveRequests.DisposeAsync();

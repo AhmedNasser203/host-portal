@@ -49,10 +49,13 @@ public sealed class AuditRecord
     };
 }
 
-/// <summary>The portal's database: the central audit store and the portal's own audit outbox.</summary>
+/// <summary>The portal's database: the central audit store, the admin's system settings and the portal's own audit outbox.</summary>
 public sealed class PortalDbContext(DbContextOptions<PortalDbContext> options) : DbContext(options), IDataProtectionKeyContext
 {
     public DbSet<AuditRecord> AuditRecords => Set<AuditRecord>();
+
+    /// <summary>What portal admins changed about each system (see <see cref="Systems.SystemRegistry"/>).</summary>
+    public DbSet<Systems.SystemSettings> SystemSettings => Set<Systems.SystemSettings>();
 
     /// <summary>The keys that protect the portal's session cookie, when the database is PostgreSQL.</summary>
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
@@ -67,6 +70,18 @@ public sealed class PortalDbContext(DbContextOptions<PortalDbContext> options) :
             entity.HasIndex(r => new { r.SourceSystem, r.OccurredAtUtc });
             entity.HasIndex(r => new { r.ActorId, r.OccurredAtUtc });
             entity.HasIndex(r => r.CorrelationId);
+        });
+        modelBuilder.Entity<Systems.SystemSettings>(entity =>
+        {
+            entity.ToTable("system_settings");
+            entity.HasKey(s => s.SystemId);
+            entity.Property(s => s.SystemId).HasMaxLength(64);
+            entity.Property(s => s.Name).HasMaxLength(Systems.SystemSettingsRules.MaxNameLength);
+            entity.Property(s => s.Description).HasMaxLength(Systems.SystemSettingsRules.MaxDescriptionLength);
+            entity.Property(s => s.Icon).HasMaxLength(32);
+            entity.Property(s => s.RequiredRole).HasMaxLength(64);
+            entity.Property(s => s.UpdatedBy).HasMaxLength(64);
+            entity.Property(s => s.UpdatedByName).HasMaxLength(256);
         });
         modelBuilder.AddPortalAuditOutbox();
     }

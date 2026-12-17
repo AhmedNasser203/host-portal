@@ -4,10 +4,10 @@ using HostPortal.Common.Contracts;
 using HostPortal.Common.Security;
 using HostPortal.Host.Auth;
 using HostPortal.Host.Configuration;
+using HostPortal.Host.Systems;
 using HostPortal.Notifications;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Caching.Hybrid;
-using Microsoft.Extensions.Options;
 
 namespace HostPortal.Host.Endpoints;
 
@@ -46,15 +46,15 @@ public static class PortalEndpoints
         api.MapGet("/me", (IUserContext user) =>
             new ManifestUser(user.UserId!, user.UserName ?? user.UserId!, user.Email, user.Roles));
 
-        api.MapGet("/manifest", async (IUserContext user, IOptionsMonitor<PortalOptions> options, HybridCache cache, CancellationToken ct) =>
+        api.MapGet("/manifest", async (IUserContext user, SystemRegistry registry, HybridCache cache, CancellationToken ct) =>
         {
-            // The menu changes rarely, so it is cached per user; signing out or a config change clears it.
+            // The menu changes rarely, so it is cached per user; signing out or an admin's change to a system clears it.
             var userId = user.UserId!;
             var systems = await cache.GetOrCreateAsync(
                 CacheKeys.For("host-portal", "manifest", userId),
-                (Options: options.CurrentValue, Roles: user.Roles),
-                static (state, _) => ValueTask.FromResult(BuildMenu(state.Options, state.Roles)),
-                tags: [CacheTags.User(userId)],
+                (Registry: registry, Roles: user.Roles),
+                static async (state, ct) => BuildMenu(await state.Registry.GetAllAsync(ct), state.Roles),
+                tags: [CacheTags.User(userId), SystemRegistry.CacheTag],
                 cancellationToken: ct);
 
             return new PortalManifest(new ManifestUser(userId, user.UserName ?? userId, user.Email, user.Roles), systems);
@@ -72,15 +72,20 @@ public static class PortalEndpoints
     }
 
     public static List<SystemManifestEntry> BuildMenu(PortalOptions options, IReadOnlyCollection<string> roles) =>
-        options.Systems
-            .Where(s => string.IsNullOrEmpty(s.Value.RequiredRole) || roles.Contains(s.Value.RequiredRole))
-            .OrderBy(s => s.Value.Name, StringComparer.OrdinalIgnoreCase)
+        BuildMenu(SystemRegistry.Merge(options, []), roles);
+
+    /// <summary>The systems the user may open, in the admin's order and then by name.</summary>
+    public static List<SystemManifestEntry> BuildMenu(IEnumerable<PortalSystem> systems, IReadOnlyCollection<string> roles) =>
+        systems
+            .Where(s => s.Allows(roles))
+            .OrderBy(s => s.SortOrder ?? int.MaxValue)
+            .ThenBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
             .Select(s => new SystemManifestEntry(
-                s.Key, s.Value.Name, s.Value.Description, s.Value.Icon,
-                $"/systems/{s.Key}{(s.Value.EntryPath.StartsWith('/') ? s.Value.EntryPath : "/" + s.Value.EntryPath)}",
-                s.Value.AuthMode,
-                $"/systems/{s.Key}",
-                Frontend(s.Key, s.Value.Frontend)))
+                s.Id, s.Name, s.Description, s.Icon,
+                $"/systems/{s.Id}{(s.Options.EntryPath.StartsWith('/') ? s.Options.EntryPath : "/" + s.Options.EntryPath)}",
+                s.Options.AuthMode,
+                $"/systems/{s.Id}",
+                Frontend(s.Id, s.Options.Frontend)))
             .ToList();
 
     private static SystemFrontend Frontend(string id, PortalFrontendOptions frontend) =>

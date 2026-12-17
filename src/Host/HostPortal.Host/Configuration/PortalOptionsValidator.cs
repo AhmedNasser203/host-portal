@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using HostPortal.Common.Contracts;
+using HostPortal.Common.Security;
 using Microsoft.Extensions.Options;
 
 namespace HostPortal.Host.Configuration;
@@ -14,6 +15,10 @@ public sealed partial class PortalOptionsValidator : IValidateOptions<PortalOpti
         {
             if (!SystemId().IsMatch(id))
                 errors.Add($"Portal:Systems:{id}: the id must be lower case letters, digits and dashes, because it is a URL segment.");
+            if (ReservedIds.Contains(id))
+                errors.Add($"Portal:Systems:{id}: '{id}' is reserved for the shell's own pages; choose another id.");
+            if (!string.IsNullOrEmpty(system.RequiredRole) && !PortalRoles.IsValidName(system.RequiredRole))
+                errors.Add($"Portal:Systems:{id}:RequiredRole must be a role name: lower-case letters, digits, dots, dashes and underscores.");
 
             var frontend = system.Frontend;
             if (frontend.Type != SystemFrontendType.Federated)
@@ -29,6 +34,9 @@ public sealed partial class PortalOptionsValidator : IValidateOptions<PortalOpti
 
         return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
     }
+
+    /// <summary>The shell's own pages (<c>#/admin</c>) share the hash route with systems (<c>#/{id}/...</c>).</summary>
+    public static readonly IReadOnlySet<string> ReservedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "admin" };
 
     internal static bool IsRelativePath(string? path) =>
         !string.IsNullOrEmpty(path) && path.StartsWith('/') && !path.StartsWith("//", StringComparison.Ordinal)

@@ -27,7 +27,8 @@ public sealed class AccountUserStore(IdentityDbContext db) : IPortalUserStore
 {
     public async Task<PortalUser?> FindByIdAsync(string id, CancellationToken cancellationToken)
     {
-        var account = await db.Accounts.AsNoTracking().Include(a => a.Logins).SingleOrDefaultAsync(a => a.Id == id, cancellationToken);
+        var account = await db.Accounts.AsNoTracking().Include(a => a.Logins).Include(a => a.RoleGrants).AsSplitQuery()
+            .SingleOrDefaultAsync(a => a.Id == id, cancellationToken);
         return account is { IsActive: true } ? account.ToUser() : null;
     }
 }

@@ -92,6 +92,28 @@ namespace HostPortal.Identity.Data.Migrations
                     b.ToTable("account_logins", (string)null);
                 });
 
+            modelBuilder.Entity("HostPortal.Identity.Users.AccountRoleGrant", b =>
+                {
+                    b.Property<string>("AccountId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Role")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("GrantedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("GrantedBy")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("AccountId", "Role");
+
+                    b.ToTable("account_role_grants", (string)null);
+                });
+
             modelBuilder.Entity("HostPortal.Identity.Users.PortalAccount", b =>
                 {
                     b.Property<string>("Id")
@@ -372,6 +394,15 @@ namespace HostPortal.Identity.Data.Migrations
                     b.Navigation("Account");
                 });
 
+            modelBuilder.Entity("HostPortal.Identity.Users.AccountRoleGrant", b =>
+                {
+                    b.HasOne("HostPortal.Identity.Users.PortalAccount", null)
+                        .WithMany("RoleGrants")
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreAuthorization", b =>
                 {
                     b.HasOne("OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreApplication", "Application")
@@ -399,6 +430,8 @@ namespace HostPortal.Identity.Data.Migrations
             modelBuilder.Entity("HostPortal.Identity.Users.PortalAccount", b =>
                 {
                     b.Navigation("Logins");
+
+                    b.Navigation("RoleGrants");
                 });
 
             modelBuilder.Entity("OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreApplication", b =>

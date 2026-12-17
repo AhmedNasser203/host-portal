@@ -1,7 +1,15 @@
 import { formatHashRoute, type SystemManifestEntry } from "@host-portal/portal-sdk";
 import { iconFor } from "../icons";
 
-export function Menu({ systems, activeId }: { systems: SystemManifestEntry[]; activeId: string | null }) {
+interface Props {
+  systems: SystemManifestEntry[];
+  activeId: string | null;
+
+  /** Portal admins also get a link to the administration pages. */
+  showAdmin?: boolean;
+}
+
+export function Menu({ systems, activeId, showAdmin = false }: Props) {
   return (
     <nav className="sidebar" aria-label="Systems">
       <ul>
@@ -15,6 +23,17 @@ export function Menu({ systems, activeId }: { systems: SystemManifestEntry[]; ac
           </li>
         ))}
       </ul>
+      {showAdmin && (
+        <ul className="sidebar-admin">
+          <li>
+            <a href="#/admin" className={activeId === "admin" ? "active" : undefined} data-testid="admin-link"
+              aria-current={activeId === "admin" ? "page" : undefined}>
+              <span aria-hidden="true">{iconFor("settings")}</span>
+              <span>Administration</span>
+            </a>
+          </li>
+        </ul>
+      )}
     </nav>
   );
 }

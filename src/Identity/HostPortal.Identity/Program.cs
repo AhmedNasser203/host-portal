@@ -36,6 +36,7 @@ builder.AddPortalAudit<IdentityDbContext>(SystemName);
 builder.Services.AddScoped<AccountService>();
 builder.Services.AddScoped<IPortalUserStore, AccountUserStore>();
 builder.Services.AddScoped<PasswordSignIn>();
+builder.Services.AddIdentityAdmin();
 
 var ldap = builder.Configuration.GetSection(LdapOptions.SectionName).Get<LdapOptions>() ?? new();
 builder.Services.AddOptions<LdapOptions>().Bind(builder.Configuration.GetSection(LdapOptions.SectionName));
@@ -126,11 +127,10 @@ openIddict
         var apiResources = builder.Configuration.GetSection(ClientsOptions.SectionName).Get<ClientsOptions>()?.ApiResources ?? [];
         options.RegisterScopes([
             Scopes.Email, Scopes.Profile, Scopes.Roles, Scopes.OfflineAccess,
-            PortalScopes.HostPortalApi, PortalScopes.PortalInternal,
+            PortalScopes.HostPortalApi, PortalScopes.PortalInternal, PortalScopes.IdentityAdminApi,
             .. apiResources.Select(r => r.Scope)]);
-        // The audiences the gateway may ask for during token exchange.
-        if (apiResources.Count > 0)
-            options.RegisterAudiences([.. apiResources.Select(r => r.Audience)]);
+        // The audiences the gateway may ask for during token exchange, including this server's own admin API.
+        options.RegisterAudiences([PortalScopes.IdentityAdminResource, .. apiResources.Select(r => r.Audience)]);
 
         options.SetAccessTokenLifetime(TimeSpan.FromMinutes(15))
             .SetRefreshTokenLifetime(TimeSpan.FromHours(8));
@@ -153,6 +153,14 @@ openIddict
         if (isLocal)
             aspNetCore.DisableTransportSecurityRequirement();
     });
+
+// The admin API accepts this server's own access tokens, meant for the identity-admin audience only.
+openIddict.AddValidation(options =>
+{
+    options.UseLocalServer();
+    options.UseAspNetCore();
+    options.AddAudiences(PortalScopes.IdentityAdminResource);
+});
 
 // The identity server is itself a client of each outside provider (authorization code flow with PKCE).
 if (external.Providers.Count > 0)
@@ -202,6 +210,7 @@ app.UsePortalUserLogContext();
 app.MapRazorPages();
 app.MapConnectEndpoints();
 app.MapExternalSignInEndpoints();
+app.MapAdminEndpoints();
 app.MapPortalHealthEndpoints();
 app.MapGet("/", () => Results.Text("Host portal identity server. Discovery: /.well-known/openid-configuration"));
 

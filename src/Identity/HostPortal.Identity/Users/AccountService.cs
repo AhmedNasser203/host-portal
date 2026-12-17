@@ -29,7 +29,8 @@ public enum UnlinkOutcome { Unlinked, NotLinked, LastSignIn }
 public sealed class AccountService(IdentityDbContext db, IAuditLogger audit, TimeProvider time)
 {
     public Task<PortalAccount?> FindAsync(string accountId, CancellationToken cancellationToken) =>
-        db.Accounts.Include(a => a.Logins).SingleOrDefaultAsync(a => a.Id == accountId, cancellationToken);
+        db.Accounts.Include(a => a.Logins).Include(a => a.RoleGrants).AsSplitQuery()
+            .SingleOrDefaultAsync(a => a.Id == accountId, cancellationToken);
 
     /// <summary>
     /// Called after a source has verified the person: signs them in to the linked account, links or creates one when
@@ -39,6 +40,7 @@ public sealed class AccountService(IdentityDbContext db, IAuditLogger audit, Tim
     {
         var now = time.GetUtcNow();
         var login = await db.AccountLogins.Include(l => l.Account).ThenInclude(a => a.Logins)
+            .Include(l => l.Account).ThenInclude(a => a.RoleGrants).AsSplitQuery()
             .SingleOrDefaultAsync(l => l.Provider == identity.Provider && l.ProviderKey == identity.ProviderKey, cancellationToken);
 
         if (login is not null)
@@ -57,7 +59,8 @@ public sealed class AccountService(IdentityDbContext db, IAuditLogger audit, Tim
         if (policy.AutoLinkByVerifiedEmail && identity.EmailVerified && !string.IsNullOrWhiteSpace(identity.Email))
         {
             var email = identity.Email.Trim().ToUpperInvariant();
-            var matches = await db.Accounts.Include(a => a.Logins).Where(a => a.NormalizedEmail == email)
+            var matches = await db.Accounts.Include(a => a.Logins).Include(a => a.RoleGrants).AsSplitQuery()
+                .Where(a => a.NormalizedEmail == email)
                 .Take(2).ToListAsync(cancellationToken);
             // Only an unambiguous match: two accounts with one email means a person has to decide.
             if (matches is [{ IsActive: true } match])
@@ -117,7 +120,8 @@ public sealed class AccountService(IdentityDbContext db, IAuditLogger audit, Tim
     }
 
     /// <summary>Removes a sign-in from an account. The last one stays, so nobody locks themselves out.</summary>
-    public async Task<UnlinkOutcome> UnlinkAsync(string accountId, string provider, string providerKey, CancellationToken cancellationToken)
+    public async Task<UnlinkOutcome> UnlinkAsync(string accountId, string provider, string providerKey, CancellationToken cancellationToken,
+        AuditActor? actor = null)
     {
         var account = await FindAsync(accountId, cancellationToken);
         var login = account?.Logins.SingleOrDefault(l => l.Provider == provider && l.ProviderKey == providerKey);
@@ -132,7 +136,7 @@ public sealed class AccountService(IdentityDbContext db, IAuditLogger audit, Tim
         {
             ["provider"] = login.Provider,
             ["providerUserName"] = login.ProviderUserName,
-        });
+        }, actor: actor);
         await db.SaveChangesAsync(cancellationToken);
         return UnlinkOutcome.Unlinked;
     }
