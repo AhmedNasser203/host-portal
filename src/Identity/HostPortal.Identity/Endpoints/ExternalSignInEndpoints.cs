@@ -44,18 +44,22 @@ public static class AccountSession
         string userName, string password)
     {
         var services = context.RequestServices;
-        var check = await services.GetRequiredService<PasswordSignIn>().CheckAsync(userName, password, context.RequestAborted);
         var audit = services.GetRequiredService<IAuditLogger>();
+        if (await LockedMessageAsync(context, userName) is { } locked)
+            return (null, null, locked);
+
+        var check = await services.GetRequiredService<PasswordSignIn>().CheckAsync(userName, password, context.RequestAborted);
         if (check.Identity is null)
         {
             await audit.WriteAsync("user.sign_in", "session", outcome: AuditOutcome.Failure,
                 data: new Dictionary<string, string?> { ["userName"] = userName, ["reason"] = check.Unavailable ? "directory unavailable" : "wrong user name or password" },
                 cancellationToken: context.RequestAborted);
-            return (null, null, check.Unavailable
-                ? "The company directory can't be reached right now. Please try again in a minute."
-                : "The user name or password is not right.");
+            if (check.Unavailable)
+                return (null, null, "The company directory can't be reached right now. Please try again in a minute.");
+            return (null, null, await WrongPasswordMessageAsync(context, userName, password));
         }
 
+        await services.GetRequiredService<SignInLockout>().ResetAsync(userName, context.RequestAborted);
         var result = await services.GetRequiredService<AccountService>().SignInAsync(check.Identity, check.Policy, context.RequestAborted);
         if (result.Outcome == SignInOutcome.SignedIn)
             return (result.Account, check.Identity.Provider, null);
@@ -66,6 +70,50 @@ public static class AccountSession
         return (null, null, result.Outcome == SignInOutcome.Disabled
             ? "This account is switched off. Please ask a portal administrator."
             : "There is no portal account for this user yet. Please ask a portal administrator.");
+    }
+
+    /// <summary>
+    /// The message for a user name locked after too many wrong passwords, or null when it may try. A locked name is
+    /// refused before the directory is asked, so the portal adds nothing to the directory's own lockout count.
+    /// </summary>
+    public static async Task<string?> LockedMessageAsync(HttpContext context, string userName)
+    {
+        if (string.IsNullOrWhiteSpace(userName))
+            return null;
+        var lockout = context.RequestServices.GetRequiredService<SignInLockout>();
+        if (await lockout.LockedForAsync(userName, context.RequestAborted) is not { } wait)
+            return null;
+
+        await context.RequestServices.GetRequiredService<IAuditLogger>().WriteAsync("user.sign_in", "session",
+            outcome: AuditOutcome.Failure,
+            data: new Dictionary<string, string?> { ["userName"] = userName.Trim(), ["reason"] = "locked after too many wrong passwords" },
+            cancellationToken: context.RequestAborted);
+        return $"Too many wrong passwords for this user name. Please try again in {SignInLockout.Describe(wait)}.";
+    }
+
+    /// <summary>Counts a wrong password against the user name and says so when this one locked it.</summary>
+    public static async Task<string> WrongPasswordMessageAsync(HttpContext context, string userName, string password)
+    {
+        const string wrong = "The user name or password is not right.";
+        // An empty field never reached the directory, so it is not a guess.
+        if (string.IsNullOrWhiteSpace(userName) || string.IsNullOrEmpty(password))
+            return wrong;
+
+        var lockout = context.RequestServices.GetRequiredService<SignInLockout>();
+        if (!await lockout.RecordFailureAsync(userName, context.RequestAborted))
+            return wrong;
+
+        var options = context.RequestServices.GetRequiredService<IOptions<SignInLimitOptions>>().Value;
+        await context.RequestServices.GetRequiredService<IAuditLogger>().WriteAsync("user.locked_out", "session",
+            outcome: AuditOutcome.Failure,
+            data: new Dictionary<string, string?>
+            {
+                ["userName"] = userName.Trim(),
+                ["failures"] = options.MaxFailures.ToString(),
+                ["minutes"] = ((int)options.LockoutDuration.TotalMinutes).ToString(),
+            },
+            cancellationToken: context.RequestAborted);
+        return $"{wrong} After too many wrong passwords this user name is locked for {SignInLockout.Describe(options.LockoutDuration)}.";
     }
 
     /// <summary>Keeps an outside sign-in for the link page, as claims in the pending cookie.</summary>

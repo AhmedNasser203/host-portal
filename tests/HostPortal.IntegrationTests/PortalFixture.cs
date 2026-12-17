@@ -125,6 +125,12 @@ public sealed partial class PortalFixture : IAsyncLifetime
             Setting(web, "Users:Users:3:DisplayName", "Dan Driver");
             Setting(web, "Users:Users:3:Password", "Passw0rd!");
             Setting(web, "Users:Users:3:Roles:0", "system-a-user");
+            // Only the sign-in limit tests use Frank, because they lock his user name.
+            Setting(web, "Users:Users:4:Id", "user-frank");
+            Setting(web, "Users:Users:4:UserName", "frank");
+            Setting(web, "Users:Users:4:DisplayName", "Frank Fixer");
+            Setting(web, "Users:Users:4:Password", "Passw0rd!");
+            Setting(web, "Users:Users:4:Roles:0", "system-a-user");
         });
         _ = Identity.Server; // start it and seed the clients
 

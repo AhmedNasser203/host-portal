@@ -4,10 +4,12 @@ using HostPortal.Identity.Users.External;
 using HostPortal.Identity.Users.Ldap;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 
 namespace HostPortal.Identity.Pages.Account;
 
+[EnableRateLimiting(SignInLimitExtensions.PasswordPolicy)]
 public sealed class LoginModel(
     PasswordSignIn passwords,
     IOptions<LdapOptions> ldap,

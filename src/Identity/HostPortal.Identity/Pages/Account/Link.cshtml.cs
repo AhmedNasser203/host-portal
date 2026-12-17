@@ -4,6 +4,7 @@ using HostPortal.Identity.Users.External;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 
 namespace HostPortal.Identity.Pages.Account;
@@ -12,6 +13,7 @@ namespace HostPortal.Identity.Pages.Account;
 /// Shown the first time someone signs in with an outside provider nobody is linked to. They prove they own an
 /// existing account by signing in to it, or, when the provider allows it, continue as a new user.
 /// </summary>
+[EnableRateLimiting(SignInLimitExtensions.PasswordPolicy)]
 public sealed class LinkModel(AccountService accounts, PasswordSignIn passwords, IOptions<ExternalSignInOptions> external) : PageModel
 {
     [BindProperty]
