@@ -433,6 +433,20 @@ COMPANY_SIGNIN=1 PORTAL_URL=https://portal.localhost:7000 NODE_EXTRA_CA_CERTS=./
   also sign in with the demo directory (and a wrong password) and with the demo partner provider, and an admin
   renames a system and puts it back, finds a person, and someone who is not an admin sees no Administration link.
 
+### Continuous integration
+
+`.github/workflows/ci.yml` runs on every pull request to `main`, on every push to `main`, and by hand from the
+Actions tab. Three jobs:
+
+| Job | What it runs |
+|---|---|
+| .NET build and tests | `dotnet build` and `dotnet test` (unit and in-memory integration tests) in Release; the test results are kept as an artifact |
+| Front-end checks and build | `npm ci`, the type check, the Vitest unit tests and the production build of the shell and modules |
+| End-to-end tests | after the two jobs above pass: builds the images, starts `compose.yaml` with fresh secrets, and runs every Playwright test against it with `COMPANY_SIGNIN=1`; on failure it prints the container logs and keeps Playwright's screenshots and traces |
+
+A newer push to the same pull request cancels the run still in progress. To stop a pull request from merging while
+CI is red, make the three jobs required checks for `main` (Settings > Branches > branch protection rule).
+
 ## Before production
 
 - Replace every value marked `dev` or `change-me` in `appsettings.Development.json`; keep secrets in a secret
