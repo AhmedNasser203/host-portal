@@ -7,18 +7,21 @@ using HostPortal.Identity.Users.Ldap;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace HostPortal.Identity.Pages.Account;
 
 /// <summary>The signed-in person's ways of signing in: see them, link another, or remove one.</summary>
+[EnableRateLimiting(SignInLimitExtensions.PasswordPolicy)]
 [Authorize(AuthenticationSchemes = ConnectEndpoints.SessionScheme)]
 public sealed class LinksModel(
     AccountService accounts,
     IOptions<LdapOptions> ldap,
     IOptions<ExternalSignInOptions> external,
-    IOptions<ClientsOptions> clients) : PageModel
+    IOptions<ClientsOptions> clients,
+    SignInLockout lockout) : PageModel
 {
     [BindProperty(SupportsGet = true)]
     public string? Result { get; set; }
@@ -87,14 +90,22 @@ public sealed class LinksModel(
     {
         if (!await LoadAsync())
             return Challenge();
-        var check = await directory.CheckAsync(UserName.Trim(), Password, HttpContext.RequestAborted);
+        if (await AccountSession.LockedMessageAsync(HttpContext, UserName) is { } locked)
+        {
+            ErrorMessage = locked;
+            return Page();
+        }
+        var check = string.IsNullOrWhiteSpace(UserName) || string.IsNullOrEmpty(Password)
+            ? PasswordCheckResult.NoMatch
+            : await directory.CheckAsync(UserName.Trim(), Password, HttpContext.RequestAborted);
         if (check.Identity is null)
         {
             ErrorMessage = check.Unavailable
                 ? "The company directory can't be reached right now. Please try again in a minute."
-                : "The user name or password is not right.";
+                : await AccountSession.WrongPasswordMessageAsync(HttpContext, UserName, Password);
             return Page();
         }
+        await lockout.ResetAsync(UserName, HttpContext.RequestAborted);
         var outcome = await accounts.LinkAsync(Account.Id, check.Identity, HttpContext.RequestAborted);
         return RedirectToPage(new { result = outcome.ToString() });
     }

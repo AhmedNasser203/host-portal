@@ -741,6 +741,25 @@ active account. Roles from a source are replaced at each sign-in with that sourc
 directory group takes the role away the next time they sign in. Roles an admin gives (section 13) are kept apart and stay until an admin takes them away. A switched-off account
 (`IsActive`) cannot sign in, and its refresh tokens and token exchanges stop working. The last sign-in cannot be removed.
 
+**Wrong passwords** (`Users/SignInLimits.cs`). Every password form (login, link, linking the directory) goes
+through two limits. Rate limiting allows each client address `PerClientPermitLimit` posts a minute and answers
+`429` after that. `SignInLockout` counts wrong passwords per user name in the distributed cache (Redis), so all
+instances share the lock:
+
+```mermaid
+flowchart TD
+    F["POST password form"] --> R{"Address over<br/>30 posts a minute?"}
+    R -- yes --> X["429 Too Many Requests<br/>+ Retry-After"]
+    R -- no --> K{"User name locked?"}
+    K -- yes --> KL["'Too many wrong passwords'<br/>audit user.sign_in (failure)<br/>directory not asked"]
+    K -- no --> C["PasswordSignIn:<br/>directory, then demo users"]
+    C -- right --> OK["Clear the count, sign in"]
+    C -- "directory down" --> DOWN["'Can't be reached'<br/>not counted"]
+    C -- wrong --> W["Count + 1<br/>(15-minute window)"]
+    W -- "5th" --> L["Lock 15 minutes<br/>audit user.locked_out"]
+    W -- "below 5" --> NR["'Not right'"]
+```
+
 **In the container run** the `ldap` service (OpenLDAP, LDAPS only, anonymous binds off, seeded from
 `deploy/ldap/directory.ldif`) is the directory, and `partner-idp` (`tools/HostPortal.MockOidc`, alias
 `idp.localhost`) is the outside provider. The `certs` service issues the directory's PEM certificate, with its key
@@ -750,6 +769,7 @@ readable by the directory's user only. The integration tests run the same provid
 | --- | --- |
 | `Users/Accounts.cs`, `Users/AccountService.cs` | Portal accounts, linked sign-ins, and the rules for signing in, linking and unlinking |
 | `Users/PortalUserStore.cs` | Password sources (`PasswordSignIn`, demo users) and the user lookup for tokens |
+| `Users/SignInLimits.cs` | The lock after too many wrong passwords and the per-address limit on password forms |
 | `Users/Ldap/*` | Directory settings, the LDAP client and group-to-role mapping |
 | `Users/External/ExternalSignInOptions.cs` | Outside providers' settings and claim-to-role mapping |
 | `Endpoints/ExternalSignInEndpoints.cs` | The provider callback and the shared session helpers |
