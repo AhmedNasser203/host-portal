@@ -1,7 +1,7 @@
 import { copyFileSync, mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { federation } from "@module-federation/vite";
-import react from "@vitejs/plugin-react";
+import vue from "@vitejs/plugin-vue";
 import { defineConfig, type Plugin } from "vite";
 
 const outDir = resolve(import.meta.dirname, "../../../Host/HostPortal.Host/wwwroot");
@@ -23,13 +23,13 @@ function copyBridgeClient(): Plugin {
 export default defineConfig({
   base: "/",
   plugins: [
-    react(),
+    vue(),
     federation({
       name: "shell",
       remotes: {},
       shared: {
-        react: { singleton: true, requiredVersion: "^19.0.0" },
-        "react-dom": { singleton: true, requiredVersion: "^19.0.0" },
+        // One copy of Vue for the shell and every Vue system it mounts.
+        vue: { singleton: true, requiredVersion: "^3.5.0" },
       },
       dts: false,
     }),

@@ -1,11 +1,11 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ActivityAdmin, details } from "../src/components/admin/ActivityAdmin";
-import { adminTab } from "../src/components/admin/Admin";
-import { PeopleAdmin } from "../src/components/admin/PeopleAdmin";
-import { SystemsAdmin } from "../src/components/admin/SystemsAdmin";
-import { isAdmin, isValidRole, type AccountDetails, type AdminSystem } from "../src/components/admin/types";
-import { Menu } from "../src/components/Menu";
+import ActivityAdmin from "../src/components/admin/ActivityAdmin.vue";
+import PeopleAdmin from "../src/components/admin/PeopleAdmin.vue";
+import SystemsAdmin from "../src/components/admin/SystemsAdmin.vue";
+import { adminTab } from "../src/components/admin/tabs";
+import { details, isAdmin, isValidRole, type AccountDetails, type AdminSystem } from "../src/components/admin/types";
+import SideMenu from "../src/components/SideMenu.vue";
 
 interface Call { url: string; method: string; headers: Record<string, string>; body: unknown }
 
@@ -26,6 +26,20 @@ function fakeApi(routes: Record<string, (call: Call) => unknown>) {
   }));
 }
 
+/** The input, select or checkbox inside the <label> whose text starts with (or matches) `text`. */
+function field(wrapper: VueWrapper, text: string | RegExp) {
+  const label = wrapper.findAll("label").find((l) => (typeof text === "string" ? l.text().startsWith(text) : text.test(l.text())));
+  if (!label) throw new Error(`No label "${text}"`);
+  return label.get("input, select");
+}
+
+/** The button whose text is exactly `text`. */
+function button(wrapper: VueWrapper, text: string) {
+  const found = wrapper.findAll("button").find((b) => b.text() === text);
+  if (!found) throw new Error(`No button "${text}"`);
+  return found;
+}
+
 const systemA: AdminSystem = {
   id: "system-a", name: "System A", description: "Orders", icon: "chart", requiredRole: "system-a-user", enabled: true, sortOrder: null,
   configured: { name: "System A", description: "Orders", icon: "chart", requiredRole: "system-a-user" },
@@ -42,7 +56,7 @@ const dave: AccountDetails = {
 };
 
 beforeEach(() => vi.stubGlobal("confirm", () => true));
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => vi.unstubAllGlobals());
 
 describe("admin helpers", () => {
   it("reads the tab from the route", () => {
@@ -68,11 +82,11 @@ describe("admin helpers", () => {
 });
 
 describe("menu", () => {
-  it("links to administration only for admins", () => {
-    const { rerender } = render(<Menu systems={[]} activeId={null} />);
-    expect(screen.queryByTestId("admin-link")).toBeNull();
-    rerender(<Menu systems={[]} activeId="admin" showAdmin />);
-    expect(screen.getByTestId("admin-link").getAttribute("aria-current")).toBe("page");
+  it("links to administration only for admins", async () => {
+    const wrapper = mount(SideMenu, { props: { systems: [], activeId: null } });
+    expect(wrapper.find("[data-testid=admin-link]").exists()).toBe(false);
+    await wrapper.setProps({ activeId: "admin", showAdmin: true });
+    expect(wrapper.get("[data-testid=admin-link]").attributes("aria-current")).toBe("page");
   });
 });
 
@@ -83,16 +97,17 @@ describe("systems page", () => {
       "GET /api/admin/roles": () => ["portal-admin", "system-a-user"],
       "PUT /api/admin/systems/system-a": (call) => ({ ...systemA, ...(call.body as object), customized: true }),
     });
-    const onChanged = vi.fn();
-    render(<SystemsAdmin onChanged={onChanged} />);
+    const wrapper = mount(SystemsAdmin);
+    await flushPromises();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Orders" } });
-    fireEvent.change(screen.getByLabelText("Role needed to open it"), { target: { value: "" } });
-    fireEvent.click(screen.getByLabelText(/Switched on/));
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await button(wrapper, "Edit").trigger("click");
+    await field(wrapper, "Name").setValue("Orders");
+    await field(wrapper, "Role needed to open it").setValue("");
+    await field(wrapper, /Switched on/).setValue(false);
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
 
-    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(wrapper.emitted("changed")).toHaveLength(1);
     const put = calls.find((c) => c.method === "PUT")!;
     expect(put.headers["X-CSRF"]).toBe("1");
     expect(put.body).toEqual({ name: "Orders", description: "Orders", icon: "chart", requiredRole: null, enabled: false, sortOrder: null });
@@ -100,10 +115,11 @@ describe("systems page", () => {
 
   it("refuses a role name the host would reject before sending it", async () => {
     fakeApi({ "GET /api/admin/systems": () => [systemA], "GET /api/admin/roles": () => [] });
-    render(<SystemsAdmin onChanged={() => {}} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
-    fireEvent.change(screen.getByLabelText("Role needed to open it"), { target: { value: "Not A Role" } });
-    expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
+    const wrapper = mount(SystemsAdmin);
+    await flushPromises();
+    await button(wrapper, "Edit").trigger("click");
+    await field(wrapper, "Role needed to open it").setValue("Not A Role");
+    expect(button(wrapper, "Save").attributes("disabled")).toBeDefined();
   });
 });
 
@@ -123,37 +139,43 @@ describe("people page", () => {
     const erin = { ...dave, id: "acc-erin", displayName: "Erin Engineer", roles: ["system-a-user"],
       logins: [{ ...dave.logins[0], roles: ["system-a-user"] }] };
     fakeApi(routes(erin));
-    render(<PeopleAdmin currentUserId="acc-dave" />);
+    const wrapper = mount(PeopleAdmin, { props: { currentUserId: "acc-dave" } });
+    await flushPromises();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Erin Engineer" }));
-    const panel = await screen.findByTestId("account-panel");
-    fireEvent.click(within(panel).getByRole("checkbox", { name: /system-b-user/ }));
-    fireEvent.click(within(panel).getByRole("checkbox", { name: /May sign in/ }));
-    fireEvent.click(within(panel).getByRole("button", { name: "Save access" }));
+    await button(wrapper, "Erin Engineer").trigger("click");
+    await flushPromises();
+    await field(wrapper, /system-b-user/).setValue(true);
+    await field(wrapper, /May sign in/).setValue(false);
+    await button(wrapper, "Save access").trigger("click");
+    await flushPromises();
 
-    await within(panel).findByText(/Saved/);
+    expect(wrapper.get("[data-testid=account-panel]").text()).toContain("Saved");
     const put = calls.find((c) => c.method === "PUT")!;
     expect(put.url).toBe("/api/admin/accounts/acc-erin/access");
     expect(put.body).toEqual({ isActive: false, grantedRoles: ["system-b-user"] });
     // The only way to sign in cannot be removed.
-    expect(within(panel).getByRole("button", { name: "Remove" }).hasAttribute("disabled")).toBe(true);
+    expect(button(wrapper, "Remove").attributes("disabled")).toBeDefined();
   });
 
   it("does not let admins switch themselves off", async () => {
     fakeApi(routes(dave));
-    render(<PeopleAdmin currentUserId="acc-dave" />);
-    fireEvent.click(await screen.findByRole("button", { name: "Dave Director" }));
-    const panel = await screen.findByTestId("account-panel");
-    expect(within(panel).getByRole("checkbox", { name: /May sign in/ }).hasAttribute("disabled")).toBe(true);
+    const wrapper = mount(PeopleAdmin, { props: { currentUserId: "acc-dave" } });
+    await flushPromises();
+    await button(wrapper, "Dave Director").trigger("click");
+    await flushPromises();
+    expect(field(wrapper, /May sign in/).attributes("disabled")).toBeDefined();
   });
 
   it("activity asks the store again each time Filter is pressed, even with the same filters", async () => {
     fakeApi({ "GET /api/audit": () => ({ items: [], page: 1, pageSize: 25, totalCount: 0, totalPages: 0, hasPrevious: false, hasNext: false }) });
-    render(<ActivityAdmin />);
-    await waitFor(() => expect(calls).toHaveLength(1));
-    fireEvent.click(screen.getByRole("button", { name: "Filter" }));
-    await waitFor(() => expect(calls).toHaveLength(2));
-    fireEvent.click(screen.getByRole("button", { name: "Filter" }));
-    await waitFor(() => expect(calls).toHaveLength(3));
+    const wrapper = mount(ActivityAdmin);
+    await flushPromises();
+    expect(calls).toHaveLength(1);
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(calls).toHaveLength(2);
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(calls).toHaveLength(3);
   });
 });
