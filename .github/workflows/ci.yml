@@ -1,0 +1,168 @@
+# Builds and tests the whole portal on every pull request to main and on every push to main.
+#
+#   dotnet       the .NET solution: build, unit tests and in-memory integration tests
+#   frontend     the shell, the portal SDK and the Leave requests module: type check, unit tests and build
+#   end-to-end   the container run (compose.yaml) with the demo directory and partner provider, driven by Playwright
+#
+# The end-to-end job needs the other two, so a broken build or unit test fails fast without the slow container build.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request cancels the run that is still going.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+  NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
+
+jobs:
+  dotnet:
+    name: .NET build and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.NUGET_PACKAGES }}
+          key: nuget-${{ runner.os }}-${{ hashFiles('Directory.Packages.props', '**/*.csproj', 'global.json') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Restore
+        run: dotnet restore HostPortal.slnx
+
+      - name: Build
+        run: dotnet build HostPortal.slnx --no-restore -c Release
+
+      - name: Test
+        run: >
+          dotnet test HostPortal.slnx --no-build -c Release
+          --logger "trx;LogFilePrefix=results"
+          --logger "console;verbosity=normal"
+          --results-directory TestResults
+
+      - name: Keep the test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dotnet-test-results
+          path: TestResults
+          if-no-files-found: ignore
+          retention-days: 14
+
+  frontend:
+    name: Front-end checks and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: src/Frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: src/Frontend/package-lock.json
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+  end-to-end:
+    name: End-to-end tests (containers and browser)
+    needs: [dotnet, frontend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: src/Frontend/package-lock.json
+
+      - name: Make secrets for this run
+        run: ./deploy/new-env.sh
+
+      # Browsers treat *.localhost as this machine; the hosts file makes curl and Node agree on every runner image.
+      - name: Point the portal's names at this machine
+        run: echo "127.0.0.1 portal.localhost identity.localhost idp.localhost" | sudo tee -a /etc/hosts
+
+      - name: Build the images
+        run: docker compose build
+
+      - name: Start the portal
+        run: |
+          docker compose up -d --wait --wait-timeout 180 postgres redis
+          docker compose up -d
+
+      - name: Wait for the portal to answer
+        run: |
+          docker compose cp certs:/certs/ca.crt ./portal-ca.crt
+          for url in https://identity.localhost:7001/.well-known/openid-configuration https://idp.localhost:7300/.well-known/openid-configuration https://portal.localhost:7000/; do
+            for i in $(seq 1 90); do
+              if curl -fs --cacert portal-ca.crt -o /dev/null "$url"; then echo "ready: $url"; continue 2; fi
+              sleep 2
+            done
+            echo "::error::$url did not answer within 3 minutes"; docker compose ps; exit 1
+          done
+
+      - name: Install the browser
+        working-directory: src/Frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - name: Run the end-to-end tests
+        working-directory: src/Frontend
+        env:
+          COMPANY_SIGNIN: "1"
+          PORTAL_URL: https://portal.localhost:7000
+          NODE_EXTRA_CA_CERTS: ${{ github.workspace }}/portal-ca.crt
+        run: npm run e2e
+
+      - name: Show the container logs
+        if: failure()
+        run: docker compose logs --no-color --timestamps
+
+      - name: Keep the Playwright results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-results
+          path: src/Frontend/test-results
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Stop the portal
+        if: always()
+        run: docker compose down -v

@@ -64,6 +64,9 @@ services:
       test: ["CMD-SHELL", "pg_isready -U portal"]
       interval: 3s
       retries: 20
+      # The first start creates the databases, which can take a while on a slow disk or a busy CI runner.
+      start_period: 60s
+      start_interval: 2s
     networks: [portal]
     restart: unless-stopped
 

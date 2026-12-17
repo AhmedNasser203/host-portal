@@ -23,3 +23,5 @@ src/Frontend/playwright-report/
 
 # Secrets for docker compose (deploy/new-env.sh)
 .env
+# The container run's CA, copied out to trust it locally and in CI
+portal-ca.crt
