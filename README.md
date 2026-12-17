@@ -333,10 +333,14 @@ change. Every change is an audit event: `system.settings_changed`, `system.setti
 When changes take effect:
 
 - System changes apply at once on the instance that made them, and on other host instances within 30 seconds.
-- A role given or taken away reaches the person's portal session at their next sign-in. To cut someone off at once,
-  switch the account off.
-- Switching an account off revokes its tokens: it cannot sign in, and its open portal session ends when its access
-  token runs out (15 minutes at most).
+- A role given or taken away reaches the person's open portal session on their next request, without signing in
+  again. The host also tells their open shell over SignalR (`access-changed`), so the shell can call
+  `POST /api/session/refresh` and read its menu again at once.
+- Switching an account off revokes its tokens: it cannot sign in, and its open portal session ends on its next
+  request.
+- With more than one host instance, these are immediate only with the shared Redis cache (`ConnectionStrings:redis`)
+  and SignalR reaching every instance. Otherwise a session on another instance picks up the change when its access
+  token is next refreshed (15 minutes at most), because each refresh also reads the account again.
 
 `Portal:Roles` lists extra role names to offer on these pages besides the ones systems already need. The system id
 `admin` is reserved for the admin pages.
@@ -448,7 +452,12 @@ COMPANY_SIGNIN=1 PORTAL_URL=https://portal.localhost:7000 NODE_EXTRA_CA_CERTS=./
   switch off their own account, and through the host an admin hides a system from the menu and the gateway, opens
   one to everyone and moves it, puts it back, needs the CSRF header, never sees a secret, and manages accounts with
   their own token, with audit events for each. Unit tests cover role names, merging settings with configuration,
-  storing only what differs, and revoking tokens when an account is switched off.
+  storing only what differs, and revoking tokens when an account is switched off. The live access tests follow a
+  real session cookie: a role an admin gives applies on the person's next request and stays in the renewed cookie,
+  `POST /api/session/refresh` applies one at once (and needs the CSRF header), switching the account off ends the session and
+  removes the cookie, a token refresh reads the account again even when the host heard of no change, and a session
+  with no change is left alone. Unit tests cover the change time, rebuilding the session from userinfo and the menu's
+  cache key.
 - **Front-end unit tests** (Vitest): safe paths and hash routes, the bridge's message parsing, origin and window
   checks, theme sanitizing, and both ends of the bridge talking to each other.
 - **End-to-end tests** (Playwright): Leave requests mounted as a federated module sharing the shell's React, its

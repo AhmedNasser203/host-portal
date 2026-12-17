@@ -35,6 +35,8 @@ public static class AuthenticationSetup
         var isLocal = environment.IsDevelopment() || environment.IsEnvironment("Testing");
 
         builder.Services.AddSingleton<CookieTokenRefresher>();
+        builder.Services.AddSingleton<AccessChanges>();
+        builder.Services.AddSingleton<SessionAccessRefresher>();
 
         builder.Services.AddAuthentication(options =>
             {
@@ -56,8 +58,23 @@ public static class AuthenticationSetup
                     context.Response.StatusCode = StatusCodes.Status403Forbidden;
                     return Task.CompletedTask;
                 };
-                options.Events.OnValidatePrincipal = context =>
-                    context.HttpContext.RequestServices.GetRequiredService<CookieTokenRefresher>().ValidateAsync(context);
+                options.Events.OnSigningIn = context =>
+                {
+                    // A new session notes when its roles were read. A session brought up to date already has the note.
+                    if (!context.Properties.Items.ContainsKey(SessionAccessRefresher.ReadAtItem))
+                        context.HttpContext.RequestServices.GetRequiredService<SessionAccessRefresher>().Stamp(context.Properties);
+                    return Task.CompletedTask;
+                };
+                options.Events.OnValidatePrincipal = async context =>
+                {
+                    var services = context.HttpContext.RequestServices;
+                    var refreshed = await services.GetRequiredService<CookieTokenRefresher>().ValidateAsync(context);
+                    // A session that just ended needs nothing more. Otherwise apply any change an admin made to its
+                    // access, and read the account again whenever the tokens were refreshed (every few minutes), so
+                    // roles stay current even where this host copy did not hear of a change.
+                    if (context.Principal is not null)
+                        await services.GetRequiredService<SessionAccessRefresher>().ValidateAsync(context, force: refreshed);
+                };
             })
             .AddOpenIdConnect(PortalAuthSchemes.Oidc, options =>
             {
