@@ -20,17 +20,18 @@ public sealed partial class CookieTokenRefresher(
 {
     public static readonly TimeSpan RefreshBeforeExpiry = TimeSpan.FromMinutes(1);
 
-    public async Task ValidateAsync(CookieValidatePrincipalContext context)
+    /// <summary>Returns true when it got new tokens, so the caller can read the account again too.</summary>
+    public async Task<bool> ValidateAsync(CookieValidatePrincipalContext context)
     {
         var properties = context.Properties;
         var expiresAt = properties.GetTokenValue("expires_at");
         var refreshToken = properties.GetTokenValue("refresh_token");
         if (expiresAt is null || refreshToken is null)
-            return;
+            return false;
 
         var expiry = DateTimeOffset.Parse(expiresAt, CultureInfo.InvariantCulture);
         if (expiry - timeProvider.GetUtcNow() > RefreshBeforeExpiry)
-            return;
+            return false;
 
         var options = oidcOptions.Get(PortalAuthSchemes.Oidc);
         var metadata = await options.ConfigurationManager!.GetConfigurationAsync(context.HttpContext.RequestAborted);
@@ -49,7 +50,7 @@ public sealed partial class CookieTokenRefresher(
             LogRefreshFailed(logger, (int)response.StatusCode);
             context.RejectPrincipal();
             await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-            return;
+            return false;
         }
 
         using var json = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(context.HttpContext.RequestAborted));
@@ -64,6 +65,7 @@ public sealed partial class CookieTokenRefresher(
 
         // Writes the updated cookie on this response.
         context.ShouldRenew = true;
+        return true;
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Refreshing the access token failed with {StatusCode}; the session is ended")]

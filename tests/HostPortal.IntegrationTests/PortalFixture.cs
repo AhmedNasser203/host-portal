@@ -125,6 +125,24 @@ public sealed partial class PortalFixture : IAsyncLifetime
             Setting(web, "Users:Users:3:DisplayName", "Dan Driver");
             Setting(web, "Users:Users:3:Password", "Passw0rd!");
             Setting(web, "Users:Users:3:Roles:0", "system-a-user");
+            // Only the sign-in limit tests use Frank, because they lock his user name.
+            Setting(web, "Users:Users:4:Id", "user-frank");
+            Setting(web, "Users:Users:4:UserName", "frank");
+            Setting(web, "Users:Users:4:DisplayName", "Frank Fixer");
+            Setting(web, "Users:Users:4:Password", "Passw0rd!");
+            Setting(web, "Users:Users:4:Roles:0", "system-a-user");
+            // Only the live access tests use Gina and Hana, because they change their roles and switch Gina off.
+            Setting(web, "Users:Users:5:Id", "user-gina");
+            Setting(web, "Users:Users:5:UserName", "gina");
+            Setting(web, "Users:Users:5:DisplayName", "Gina Grant");
+            Setting(web, "Users:Users:5:Email", "gina@host-portal.local");
+            Setting(web, "Users:Users:5:Password", "Passw0rd!");
+            Setting(web, "Users:Users:5:Roles:0", "system-a-user");
+            Setting(web, "Users:Users:6:Id", "user-hana");
+            Setting(web, "Users:Users:6:UserName", "hana");
+            Setting(web, "Users:Users:6:DisplayName", "Hana Hill");
+            Setting(web, "Users:Users:6:Password", "Passw0rd!");
+            Setting(web, "Users:Users:6:Roles:0", "system-a-user");
         });
         _ = Identity.Server; // start it and seed the clients
 
@@ -191,6 +209,7 @@ public sealed partial class PortalFixture : IAsyncLifetime
                 Microsoft.AspNetCore.Authentication.OpenIdConnect.OpenIdConnectDefaults.AuthenticationScheme,
                 options => options.BackchannelHttpHandler = Identity.Server.CreateHandler());
             services.AddAuthentication().AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, TestSignIn>(TestSignIn.SchemeName, null);
+            services.AddTransient<Microsoft.AspNetCore.Hosting.IStartupFilter, CookieSessionProbe>();
             services.PostConfigure<Microsoft.AspNetCore.Authentication.AuthenticationOptions>(options =>
             {
                 options.DefaultScheme = TestSignIn.SchemeName;

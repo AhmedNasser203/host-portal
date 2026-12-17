@@ -2,6 +2,7 @@ using HostPortal.Audit;
 using HostPortal.Caching;
 using HostPortal.Common.Contracts;
 using HostPortal.Common.Security;
+using HostPortal.Exceptions;
 using HostPortal.Host.Auth;
 using HostPortal.Host.Configuration;
 using HostPortal.Host.Systems;
@@ -46,12 +47,43 @@ public static class PortalEndpoints
         api.MapGet("/me", (IUserContext user) =>
             new ManifestUser(user.UserId!, user.UserName ?? user.UserId!, user.Email, user.Roles));
 
+        // The shell calls this when it is told that the person's access changed: the session reads its roles again
+        // from the identity server now, on whichever copy of the host answers. A switched-off account is signed out.
+        api.MapPost("/session/refresh", async (HttpContext context, SessionAccessRefresher refresher) =>
+        {
+            if (!context.Request.Headers.ContainsKey(PortalHeaders.Csrf))
+                throw new ForbiddenException("The request is missing the X-CSRF header.");
+
+            var session = await context.AuthenticateAsync(PortalAuthSchemes.Cookie);
+            if (!session.Succeeded)
+                return Results.Unauthorized();
+
+            var (result, principal) = await refresher.ReloadAsync(context, session.Principal, session.Properties);
+            switch (result)
+            {
+                case SessionAccessResult.Updated:
+                    await context.SignInAsync(PortalAuthSchemes.Cookie, principal!, session.Properties);
+                    context.User = principal!;
+                    break;
+                case SessionAccessResult.Ended:
+                    await context.SignOutAsync(PortalAuthSchemes.Cookie);
+                    return Results.Unauthorized();
+                default:
+                    throw new PortalException(ErrorCodes.DownstreamUnavailable, "The identity server could not be reached.",
+                        System.Net.HttpStatusCode.BadGateway);
+            }
+
+            var user = context.RequestServices.GetRequiredService<IUserContext>();
+            return Results.Ok(new ManifestUser(user.UserId!, user.UserName ?? user.UserId!, user.Email, user.Roles));
+        });
+
         api.MapGet("/manifest", async (IUserContext user, SystemRegistry registry, HybridCache cache, CancellationToken ct) =>
         {
-            // The menu changes rarely, so it is cached per user; signing out or an admin's change to a system clears it.
+            // The menu changes rarely, so it is cached per user and set of roles; signing out or an admin's change to
+            // a system clears it. With the roles in the key, a session whose roles changed never gets the old menu.
             var userId = user.UserId!;
             var systems = await cache.GetOrCreateAsync(
-                CacheKeys.For("host-portal", "manifest", userId),
+                CacheKeys.For("host-portal", "manifest", userId, RolesKey(user.Roles)),
                 (Registry: registry, Roles: user.Roles),
                 static async (state, ct) => BuildMenu(await state.Registry.GetAllAsync(ct), state.Roles),
                 tags: [CacheTags.User(userId), SystemRegistry.CacheTag],
@@ -69,6 +101,13 @@ public static class PortalEndpoints
         });
 
         return endpoints;
+    }
+
+    /// <summary>A short, stable stand-in for a set of roles, for cache keys.</summary>
+    public static string RolesKey(IEnumerable<string> roles)
+    {
+        var joined = string.Join('\n', roles.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
+        return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(joined)))[..16];
     }
 
     public static List<SystemManifestEntry> BuildMenu(PortalOptions options, IReadOnlyCollection<string> roles) =>

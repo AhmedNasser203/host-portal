@@ -286,6 +286,29 @@ account only. Every account creation, link, unlink and sign-in, successful or no
 (`account.created`, `account.linked`, `account.unlinked`, `user.sign_in`) with the source and, for failures, the
 reason.
 
+### Wrong passwords
+
+Password sign-in has two limits, set under `SignInLimits` on the identity server. They cover the login page, the
+link page and linking the directory on the account page.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `MaxFailures` | `5` | Wrong passwords for one user name, within `FailureWindow` (15 minutes), that lock it. `0` turns the lock off. |
+| `LockoutDuration` | `00:15:00` | How long a locked user name is refused, even with the right password. |
+| `PerClientPermitLimit` | `30` | Passwords one client address may post per `PerClientWindow` (1 minute), whatever user names it tries. Over it, the address gets `429 Too Many Requests` with `Retry-After`. `0` turns it off. |
+
+The lock is on the user name, not on the person's address, so guessing from many addresses is stopped as well. Case
+and spaces around the name do not matter. The right password clears earlier wrong ones. A locked name is refused
+before the directory is asked, so keep `MaxFailures` below the directory's own lockout threshold: the portal then
+stops guessing before Active Directory locks the person out of everything. The lock ends by itself; anyone can lock
+a name by guessing at it, which is why it is short.
+
+The counts live in the distributed cache, so with Redis (`ConnectionStrings:redis`) every identity server instance
+sees the same lock; without it each instance counts on its own. Each lock is an audit event (`user.locked_out`), and
+every refused sign-in is a failed `user.sign_in` with the reason. The per-address limit reads the address after the
+forwarded headers, so behind a load balancer trust those headers from the balancer only (`Gateway:KnownNetworks`),
+and raise `PerClientPermitLimit` if many people sign in from one company address.
+
 ## Administration
 
 People with the `portal-admin` role get an **Administration** link in the shell's menu (`#/admin`). It has three
@@ -310,10 +333,14 @@ change. Every change is an audit event: `system.settings_changed`, `system.setti
 When changes take effect:
 
 - System changes apply at once on the instance that made them, and on other host instances within 30 seconds.
-- A role given or taken away reaches the person's portal session at their next sign-in. To cut someone off at once,
-  switch the account off.
-- Switching an account off revokes its tokens: it cannot sign in, and its open portal session ends when its access
-  token runs out (15 minutes at most).
+- A role given or taken away reaches the person's open portal session on their next request, without signing in
+  again. The host also tells their open shell over SignalR (`access-changed`), so the shell can call
+  `POST /api/session/refresh` and read its menu again at once.
+- Switching an account off revokes its tokens: it cannot sign in, and its open portal session ends on its next
+  request.
+- With more than one host instance, these are immediate only with the shared Redis cache (`ConnectionStrings:redis`)
+  and SignalR reaching every instance. Otherwise a session on another instance picks up the change when its access
+  token is next refreshed (15 minutes at most), because each refresh also reads the account again.
 
 `Portal:Roles` lists extra role names to offer on these pages besides the ones systems already need. The system id
 `admin` is reserved for the admin pages.
@@ -412,9 +439,11 @@ COMPANY_SIGNIN=1 PORTAL_URL=https://portal.localhost:7000 NODE_EXTRA_CA_CERTS=./
   with the directory and get roles from their groups, a wrong password and a directory outage are told apart, a
   partner starts a new account and keeps it next time, another links an existing account by signing in to it, a
   provider trusted for verified emails links automatically, and people link and remove sign-ins on their account
-  page but keep the last one, with audit events. Unit tests cover filter escaping, group and claim mapping, the
-  account rules (create, link, one account per sign-in, refreshed roles, switched-off accounts) and SQLite files
-  gaining new tables.
+  page but keep the last one, with audit events. Five wrong passwords lock the user name, even for the right
+  password, without touching anyone else, and the right password clears earlier wrong ones. Unit tests cover
+  filter escaping, group and claim mapping, the account rules (create, link, one account per sign-in, refreshed
+  roles, switched-off accounts) and SQLite files gaining new tables. The sign-in limit tests cover locking, the window, the lock ending, the reset, user names
+  in any case, turning it off, and the per-address limit (posts only, one bucket per address).
 - **Production setup tests**: the PostgreSQL migrations match the identity and portal models, the database engine
   and its errors come from configuration, cookie keys must be stored and encrypted outside Development and are read
   back after a restart, forwarded headers are trusted only from known networks, and HSTS is sent outside Development.
@@ -423,7 +452,12 @@ COMPANY_SIGNIN=1 PORTAL_URL=https://portal.localhost:7000 NODE_EXTRA_CA_CERTS=./
   switch off their own account, and through the host an admin hides a system from the menu and the gateway, opens
   one to everyone and moves it, puts it back, needs the CSRF header, never sees a secret, and manages accounts with
   their own token, with audit events for each. Unit tests cover role names, merging settings with configuration,
-  storing only what differs, and revoking tokens when an account is switched off.
+  storing only what differs, and revoking tokens when an account is switched off. The live access tests follow a
+  real session cookie: a role an admin gives applies on the person's next request and stays in the renewed cookie,
+  `POST /api/session/refresh` applies one at once (and needs the CSRF header), switching the account off ends the session and
+  removes the cookie, a token refresh reads the account again even when the host heard of no change, and a session
+  with no change is left alone. Unit tests cover the change time, rebuilding the session from userinfo and the menu's
+  cache key.
 - **Front-end unit tests** (Vitest): safe paths and hash routes, the bridge's message parsing, origin and window
   checks, theme sanitizing, and both ends of the bridge talking to each other.
 - **End-to-end tests** (Playwright): Leave requests mounted as a federated module sharing the shell's React, its

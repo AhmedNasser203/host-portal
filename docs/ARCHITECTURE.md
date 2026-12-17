@@ -741,6 +741,25 @@ active account. Roles from a source are replaced at each sign-in with that sourc
 directory group takes the role away the next time they sign in. Roles an admin gives (section 13) are kept apart and stay until an admin takes them away. A switched-off account
 (`IsActive`) cannot sign in, and its refresh tokens and token exchanges stop working. The last sign-in cannot be removed.
 
+**Wrong passwords** (`Users/SignInLimits.cs`). Every password form (login, link, linking the directory) goes
+through two limits. Rate limiting allows each client address `PerClientPermitLimit` posts a minute and answers
+`429` after that. `SignInLockout` counts wrong passwords per user name in the distributed cache (Redis), so all
+instances share the lock:
+
+```mermaid
+flowchart TD
+    F["POST password form"] --> R{"Address over<br/>30 posts a minute?"}
+    R -- yes --> X["429 Too Many Requests<br/>+ Retry-After"]
+    R -- no --> K{"User name locked?"}
+    K -- yes --> KL["'Too many wrong passwords'<br/>audit user.sign_in (failure)<br/>directory not asked"]
+    K -- no --> C["PasswordSignIn:<br/>directory, then demo users"]
+    C -- right --> OK["Clear the count, sign in"]
+    C -- "directory down" --> DOWN["'Can't be reached'<br/>not counted"]
+    C -- wrong --> W["Count + 1<br/>(15-minute window)"]
+    W -- "5th" --> L["Lock 15 minutes<br/>audit user.locked_out"]
+    W -- "below 5" --> NR["'Not right'"]
+```
+
 **In the container run** the `ldap` service (OpenLDAP, LDAPS only, anonymous binds off, seeded from
 `deploy/ldap/directory.ldif`) is the directory, and `partner-idp` (`tools/HostPortal.MockOidc`, alias
 `idp.localhost`) is the outside provider. The `certs` service issues the directory's PEM certificate, with its key
@@ -750,6 +769,7 @@ readable by the directory's user only. The integration tests run the same provid
 | --- | --- |
 | `Users/Accounts.cs`, `Users/AccountService.cs` | Portal accounts, linked sign-ins, and the rules for signing in, linking and unlinking |
 | `Users/PortalUserStore.cs` | Password sources (`PasswordSignIn`, demo users) and the user lookup for tokens |
+| `Users/SignInLimits.cs` | The lock after too many wrong passwords and the per-address limit on password forms |
 | `Users/Ldap/*` | Directory settings, the LDAP client and group-to-role mapping |
 | `Users/External/ExternalSignInOptions.cs` | Outside providers' settings and claim-to-role mapping |
 | `Endpoints/ExternalSignInEndpoints.cs` | The provider callback and the shared session helpers |
@@ -791,7 +811,7 @@ exchanges the admin's own portal token for a short-lived one with audience `iden
 token itself (OpenIddict validation, local server) and requires the `portal-admin` role in it, which the exchange
 reads from the database, so an admin whose role was taken away is refused there once the exchanged token the host
 holds (a few minutes) runs out, even with an older session. The host's own checks, including system changes, go by
-the roles of the session, which are those of its sign-in. The actor in
+the roles of the session, which follow an admin's changes as described below. The actor in
 the audit events is the admin from the token. `AccountAdminService`:
 
 - lists and finds accounts by name, user name or email, with paging;
@@ -803,8 +823,45 @@ the audit events is the admin from the token. `AccountAdminService`:
 - refuses to let an admin switch off their own account or take away their own admin role (409), so the portal
   cannot be left without its admin by mistake.
 
-After a change to an account the host clears that person's cached menu. The roles in a portal session are those of
-its sign-in, so a role change reaches the person's menu at their next sign-in.
+**Changes reach open sessions.** The host's session is a cookie that holds the person's roles as they were when
+they were read. After an admin changes an account (access or a removed sign-in), the host:
+
+1. clears the person's cached menu and system tokens (cache tag `user:{id}`);
+2. notes the time of the change for that person in the shared cache (`AccessChanges`, key
+   `host-portal:access-changed:{id}`, kept 9 hours, longer than a session);
+3. tells the person's open shells over SignalR (`access-changed`).
+
+On every request with a session cookie, after the access token is kept fresh, `SessionAccessRefresher` compares that
+time with the cookie's own note of when its roles were read (`hp.access_read_at`). When the change is newer, it reads
+the person's name, email and roles again from the identity server's userinfo endpoint with the session's access
+token, replaces them in the session and writes the cookie again. Userinfo refusing the token (a switched-off account,
+whose tokens are revoked) ends the session there. If the identity server cannot be reached, the session keeps its
+roles and tries again on the next request. `POST /api/session/refresh` (with the X-CSRF header) does the same at once
+on whichever host instance answers, for the shell to call when it is told of a change, before it reads its menu again. The menu's cache key includes a hash
+of the roles, so a session with new roles never gets a menu built for the old ones.
+
+Whenever `CookieTokenRefresher` gets new tokens (a minute before the access token runs out), the session reads the
+account from userinfo as well, whether or not a change was noted. Each host instance keeps the change time in memory
+for at most 5 seconds, so on another instance a request can still see the old roles for that long. Without Redis each
+instance has its own cache, and a session on another instance learns of the change at its next token refresh.
+
+```mermaid
+sequenceDiagram
+    participant A as Admin's shell
+    participant H as Host
+    participant C as Shared cache
+    participant I as Identity server
+    participant P as Person's shell
+    A->>H: PUT /api/admin/accounts/{id}/access
+    H->>I: change the account
+    H->>C: note "access changed now" for {id}
+    H-->>P: SignalR access-changed
+    P->>H: POST /api/session/refresh
+    H->>I: userinfo with the session's token
+    I-->>H: current name, email and roles (or 401)
+    H-->>P: new cookie with the new roles (or signed out)
+    P->>H: GET /api/manifest
+```
 
 **Activity** reads the central audit store (`/api/audit`), newest first, filtered by system, action or person.
 Changes are audit events too: `system.settings_changed` (only the fields that changed), `system.settings_reset`,
@@ -817,6 +874,7 @@ Changes are audit events too: `system.settings_changed` (only the fields that ch
 | Host `Systems/SystemAccess.cs` | The gateway's per-system access check |
 | Host `Systems/IdentityAdminClient.cs` | Exchanges the admin's token and forwards account calls to the identity server |
 | Host `Endpoints/AdminEndpoints.cs` | `/api/admin`: systems, roles and accounts |
+| Host `Auth/SessionAccess.cs` | When an account's access changed, and bringing open sessions up to date |
 | Identity `Users/AccountAdmin.cs` | Finding accounts, roles an admin gives, switching off, the self-lockout guard |
 | Identity `Endpoints/AdminEndpoints.cs` | `/api/admin/accounts` and its policy |
 | Shell `components/admin/*` | The Systems, People and Activity pages |

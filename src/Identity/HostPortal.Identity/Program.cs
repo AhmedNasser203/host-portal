@@ -36,6 +36,8 @@ builder.AddPortalAudit<IdentityDbContext>(SystemName);
 builder.Services.AddScoped<AccountService>();
 builder.Services.AddScoped<IPortalUserStore, AccountUserStore>();
 builder.Services.AddScoped<PasswordSignIn>();
+// Too many wrong passwords lock the user name for a while, and one address may only post so many passwords a minute.
+builder.Services.AddSignInLimits(builder.Configuration);
 builder.Services.AddIdentityAdmin();
 
 var ldap = builder.Configuration.GetSection(LdapOptions.SectionName).Get<LdapOptions>() ?? new();
@@ -203,6 +205,7 @@ app.UsePortalDefaults();
 app.UsePortalHsts();
 app.UseStaticFiles();
 app.UseRouting();
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UsePortalUserLogContext();
