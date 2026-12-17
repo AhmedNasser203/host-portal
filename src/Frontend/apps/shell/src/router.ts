@@ -1,27 +1,30 @@
 import { formatHashRoute, parseHashRoute, type ShellRoute } from "@host-portal/portal-sdk";
-import { useCallback, useEffect, useState } from "react";
+import { onBeforeUnmount, onMounted, readonly, shallowRef } from "vue";
 
-/** The shell's routes live in the hash (#/system-id/path), so the host needs no fallback route for deep links. */
-export function useHashRoute(): [ShellRoute, (systemId: string | null, path?: string, replace?: boolean) => void] {
-  const [route, setRoute] = useState<ShellRoute>(() => parseHashRoute(location.hash));
+/**
+ * The shell's routes live in the hash (#/system-id/path), so the host needs no fallback route for deep links.
+ * A composable: call it from a component's setup and it follows the address bar for as long as that component lives.
+ */
+export function useHashRoute() {
+  const route = shallowRef<ShellRoute>(parseHashRoute(location.hash));
+  const update = () => { route.value = parseHashRoute(location.hash); };
 
-  useEffect(() => {
-    const update = () => setRoute(parseHashRoute(location.hash));
+  onMounted(() => {
     window.addEventListener("hashchange", update);
     window.addEventListener("popstate", update);
-    return () => {
-      window.removeEventListener("hashchange", update);
-      window.removeEventListener("popstate", update);
-    };
-  }, []);
+  });
+  onBeforeUnmount(() => {
+    window.removeEventListener("hashchange", update);
+    window.removeEventListener("popstate", update);
+  });
 
-  const go = useCallback((systemId: string | null, path = "/", replace = false) => {
+  function go(systemId: string | null, path = "/", replace = false) {
     const hash = systemId ? formatHashRoute(systemId, path) : "#/";
     if (hash === location.hash) return;
     if (replace) history.replaceState(history.state, "", hash);
     else history.pushState(history.state, "", hash);
-    setRoute(parseHashRoute(hash));
-  }, []);
+    route.value = parseHashRoute(hash);
+  }
 
-  return [route, go];
+  return { route: readonly(route), go };
 }

@@ -7,11 +7,10 @@
   "scripts": {
     "build": "vite build",
     "watch": "vite build --watch",
-    "typecheck": "tsc --noEmit -p ."
+    "typecheck": "vue-tsc --noEmit -p ."
   },
   "dependencies": {
     "@host-portal/portal-sdk": "^1.0.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "vue": "^3.5.47"
   }
 }

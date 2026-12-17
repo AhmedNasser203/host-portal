@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { federation } from "@module-federation/vite";
-import react from "@vitejs/plugin-react";
+import vue from "@vitejs/plugin-vue";
 import { defineConfig } from "vite";
 
 // A federated remote. The shell loads remoteEntry.js from /systems/leave-requests/remoteEntry.js (through the
@@ -12,14 +12,14 @@ import { defineConfig } from "vite";
 export default defineConfig({
   base: "./",
   plugins: [
-    react(),
+    vue(),
     federation({
       name: "leave_requests",
       filename: "remoteEntry.js",
-      exposes: { "./mount": "./src/mount.tsx" },
+      exposes: { "./mount": "./src/mount.ts" },
       shared: {
-        react: { singleton: true, requiredVersion: "^19.0.0" },
-        "react-dom": { singleton: true, requiredVersion: "^19.0.0" },
+        // Inside the shell this uses the shell's Vue; on its own page it loads its own copy.
+        vue: { singleton: true, requiredVersion: "^3.5.0" },
       },
       dts: false,
     }),
