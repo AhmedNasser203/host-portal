@@ -3,8 +3,8 @@
 الدليل ده بيشرحلك إزاي تنزّل الكود، تشغّله بطريقتين، وتشوف كل جزء في البورتال شغال بعينك.
 كل الأوامر وأسماء الملفات مكتوبة بالإنجليزي زي ما هي بالظبط، انسخها زي ما هي.
 
-> الدليل اتكتب من الكود اللي على `main` يوم 17 ديسمبر 2026 (بعد PR 1 لحد PR 6). وقتها PR 7 و PR 8 و PR 9 كانوا لسه مفتوحين،
-> فلو اتعملهم merge بعد كده، الأجزاء اللي بتتكلم عنهم (6 و 8.8) ممكن تبقى اتغيرت.
+> الدليل متحدّث على الكود اللي على `main` يوم 20 ديسمبر 2026، بعد PR 1 لحد PR 10:
+> الـ frontend بقى Vue 3، وفيه قفل بعد الباسوردات الغلط، وتغيير الأدوار بيوصل من غير ما الشخص يسجل دخول تاني.
 > كل خطوة مكتوب جنبها **"المفروض تشوف"**، عشان تعرف إنك ماشي صح.
 
 ---
@@ -17,7 +17,7 @@
 3. [الطريقة الأولى: التشغيل للتطوير بـ Aspire (الأسهل)](#3)
 4. [الطريقة التانية: التشغيل زي الـ production بـ Docker Compose](#4)
 5. [جولة على كل ميزة: تدوس على إيه وتشوف إيه](#5)
-6. [تجربة نسخة Vue (PR 7)](#6)
+6. [الـ frontend بقى Vue: لو عندك نسخة قديمة، وتقرا الكود منين](#6)
 7. [تشغيل الاختبارات](#7)
 8. [مشاكل شائعة وحلها](#8)
 9. [إيه اللي اتجرّب وإيه اللي ماتجربش](#9)
@@ -124,7 +124,9 @@ git pull
 git log --oneline -3
 ```
 
-**المفروض تشوف:** أول سطر فيه `Merge pull request #6` أو حاجة أحدث منه.
+**المفروض تشوف:** أول سطر فيه `Merge pull request #10` أو حاجة أحدث منه.
+
+> لو كان عندك الكود من قبل كده وبنيت الـ frontend، اعمل `npm ci` تاني قبل `npm run build` (الـ packages اتغيرت من React لـ Vue). شوف [الجزء 6](#6).
 
 ---
 
@@ -485,7 +487,19 @@ docker compose down -v               # إيقاف كله + مسح قواعد ا�
 1. افتح **Activity** ودوس **Filter**.
 2. **المفروض تشوف:** جدول بكل الـ audit events، الأحدث فوق. هتلاقي `system.settings_changed` و `system.settings_reset` من تعديل System B. لو الجدول فاضي استنى ثواني ودوس **Filter** تاني.
 
-> على `main` النهارده: الدور اللي تديه لحد من **People** بيوصل لجلسته **في المرة الجاية اللي يسجل فيها دخول**. ولو عايز تقطع حد فوراً، اقفل حسابه (**May sign in**).
+**تغيير الأدوار بيوصل على طول (من غير ما الشخص يسجل دخول تاني):**
+
+هتحتاج جلستين مع بعض، فافتح نافذة InPrivate في Edge (**Ctrl+Shift+N**) أو Incognito في Chrome.
+
+1. في النافذة العادية ادخل بـ `alice` (أو `dave` في الـ containers).
+2. في نافذة الـ InPrivate ادخل بـ `bob` (أو `frank` في الـ containers). **المفروض تشوف** في قايمته Leave requests و System A و System B بس.
+3. في نافذة الأدمن: **Administration ← People**، دوّر على `bob` (أو `frank`) ودوس عليه.
+4. علّم على `system-c-user` ودوس **Save access**.
+5. ارجع لنافذة bob من غير ما تعمل أي حاجة. **المفروض تشوف:** رسالة صغيرة "Your access changed — Your menu now shows what you can open."، و **System C** ظهر في القايمة.
+6. ارجع للأدمن، شيل العلامة من `system-c-user` ودوس **Save access**. **المفروض تشوف:** System C اختفى من قايمة bob على طول.
+
+> - الأدوار اللي بتديها هنا بتفضل على الحساب، جنب الأدوار اللي جاية من الـ directory أو الـ provider.
+> - لو قفلت الحساب (شلت **May sign in**)، جلسته المفتوحة بتنتهي مع أول request بعدها.
 
 ### 5.9 تسجيل الدخول بحساب الشركة والشركاء (الـ containers بس)
 
@@ -504,56 +518,57 @@ docker compose down -v               # إيقاف كله + مسح قواعد ا�
 1. دوس **Sign-in methods** فوق.
 2. **المفروض تشوف:** صفحة على سيرفر الـ identity (`/account/links`) عنوانها **How you sign in**، فيها طرق الدخول المربوطة بحسابك، وتقدر تربط طريقة تانية أو تشيل واحدة (مش آخر واحدة).
 
+### 5.10 القفل بعد الباسوردات الغلط
+
+بعد 5 باسوردات غلط لنفس اسم المستخدم خلال 15 دقيقة، الاسم ده بيتقفل 15 دقيقة، حتى لو كتبت الباسورد الصح بعدها.
+جرّبها بـ `carol` عشان ماتقفلش المستخدم اللي بتشتغل بيه.
+
+1. اعمل **Sign out**.
+2. ادخل بـ `carol` وأي باسورد غلط، 4 مرات. **المفروض تشوف** كل مرة: "The user name or password is not right."
+3. المرة الخامسة غلط. **المفروض تشوف:** "The user name or password is not right. After too many wrong passwords this user name is locked for 15 minutes."
+4. دلوقتي اكتب الباسورد الصح `Passw0rd!`. **المفروض تشوف:** "Too many wrong passwords for this user name. Please try again in 15 minutes."
+5. ادخل بـ `alice` عادي. **المفروض تشوف:** دخلت، لأن القفل على اسم المستخدم بس مش على جهازك.
+6. لو فتحت **Administration ← Activity** هتلاقي `user.locked_out` و `user.sign_in` الفاشلة ومعاها السبب.
+
+> - الباسورد الصح قبل ما توصل للخامسة بيمسح العدّ اللي فات.
+> - وفيه حد تاني: 30 محاولة باسورد في الدقيقة من نفس العنوان، بعدها الرد بيبقى "Too many sign-in attempts from your network. Please wait a minute and try again."
+> - الأرقام دي متعرّفة في `src/Identity/HostPortal.Identity/appsettings.json` تحت `SignInLimits`، وشرحها في الـ README تحت "Wrong passwords".
+> - القفل بيخلص لوحده بعد 15 دقيقة. شوف [مشكلة 8.12](#812).
+
 ---
 
 <a id="6"></a>
-## 6. تجربة نسخة Vue (PR 7)
+## 6. الـ frontend بقى Vue: لو عندك نسخة قديمة، وتقرا الكود منين
 
-PR 7 (لسه مفتوح، ماتعملوش merge) بيحوّل الـ frontend من React لـ Vue 3. نفس الأوامر بالظبط، الفرق في الكود بس.
-الـ branch بتاعه اسمه `claude/project-thread-uhngnp`.
+من يوم ما PR 7 اتعمله merge، الـ shell وموديول الإجازات بقوا مكتوبين بـ **Vue 3** بدل React. الأوامر هي هي، والبورتال بنفس الشكل والسلوك.
 
-### خطوة 6.1: انقل على الـ branch
+### لو كنت بنيت الـ frontend قبل كده (لما كان React)
 
-```powershell
-cd C:\src\host-portal
-git fetch origin claude/project-thread-uhngnp
-git switch -c try-vue --track origin/claude/project-thread-uhngnp
-```
-
-**المفروض تشوف:** `Switched to a new branch 'try-vue'`.
-
-> لو عندك تعديلات مش محفوظة، Git هيرفض ينقل. احفظها بـ `git stash` الأول.
-
-### خطوة 6.2: ابني الـ frontend من جديد (مهم)
-
-الـ packages اتغيرت (Vue بدل React)، فلازم `npm ci` تاني:
+بعد `git pull` لازم تنزّل الـ packages من جديد، لأن React اتشال وVue اتحط مكانه:
 
 ```powershell
-cd src\Frontend
+cd C:\src\host-portal\src\Frontend
 npm ci
 npm run build
 cd ..\..
 ```
 
-### خطوة 6.3: شغّل بأي طريقة
+**المفروض تشوف:** `✓ built in ...` تلات مرات زي خطوة 3.1.
 
-- **Aspire:** `dotnet run --project src/AppHost/HostPortal.AppHost` (زي الجزء 3).
-- **Containers:** `docker compose up --build -d` (الـ `--build` مهم عشان يبني الصور بالكود الجديد).
+ولو بتستخدم الـ containers: `docker compose up --build -d` (الـ `--build` مهم عشان يبني الصور بالكود الجديد).
 
-**المفروض تشوف:** البورتال بنفس الشكل والسلوك بالظبط. الفرق إن الكود في `src/Frontend/apps/shell/src` بقى ملفات `.vue`.
-فيه شرح للكود في `docs/ARCHITECTURE.md` تحت "Reading the front-end code (Vue)".
+> لو ماعملتش `npm ci`، ممكن الـ build يقع بـ errors عن packages مش موجودة زي `vue` أو `@vitejs/plugin-vue`.
 
-### خطوة 6.4: ارجع لـ main
+### فين الكود
 
-```powershell
-git switch main
-cd src\Frontend
-npm ci
-npm run build
-cd ..\..
-```
+| الفولدر | فيه إيه |
+|---|---|
+| `src/Frontend/apps/shell/src` | الـ shell: `App.vue` والقايمة والشريط اللي فوق والـ toasts، وصفحات الإدارة تحت `components/admin` |
+| `src/Frontend/apps/leave-requests/src` | موديول الإجازات: `App.vue` و `MyRequests.vue` و `ApprovalsList.vue`، و `mount.ts` اللي الـ shell بيناديه |
+| `src/Frontend/packages/portal-sdk` | العقد بين الـ shell والسيستمات، والـ iframe bridge |
 
-ولو بتستخدم الـ containers: `docker compose up --build -d` تاني.
+كل ملف `.vue` فيه تلات أجزاء: `<script setup lang="ts">` (الكود)، و `<template>` (الـ HTML)، و `<style>`.
+فيه شرح أطول بالترتيب اللي تقرا بيه الكود في `docs/ARCHITECTURE.md` تحت **"Reading the front-end code (Vue)"**.
 
 ---
 
@@ -570,8 +585,8 @@ dotnet test
 
 **المفروض تشوف** (على main):
 ```
-Passed!  - Failed: 0, Passed: 115, ... HostPortal.UnitTests.dll
-Passed!  - Failed: 0, Passed:  22, ... HostPortal.IntegrationTests.dll
+Passed!  - Failed: 0, Passed: 132, ... HostPortal.UnitTests.dll
+Passed!  - Failed: 0, Passed:  27, ... HostPortal.IntegrationTests.dll
 ```
 الـ integration tests بتشغّل سيرفر الـ identity و System A وغيرهم جوه الذاكرة، فمش محتاج تشغّل حاجة قبلها.
 
@@ -583,7 +598,7 @@ npm test
 npm run typecheck
 ```
 
-**المفروض تشوف:** `Tests  42 passed (42)` على main (43 على نسخة Vue)، والـ typecheck يخلص من غير errors.
+**المفروض تشوف:** `Tests  43 passed (43)`، والـ typecheck (بيستخدم `vue-tsc` وبيفحص الـ templates كمان) يخلص من غير errors.
 
 ### اختبارات المتصفح (end-to-end بـ Playwright)
 
@@ -670,15 +685,14 @@ Remove-Item .env
 **السبب:** مفيش `.env`، أو `.env` قديم اتعمل قبل ما تتضاف المتغيرات دي.
 **الحل:** لو مفيش `.env` اعمل خطوة 4.1. لو موجود وقديم، اعمل الحل اللي في 8.6.
 
-### 8.8 PostgreSQL بيقول `database "portal" already exists` أول تشغيل
-في الـ logs بتاعة `postgres` (`docker compose logs postgres`) ممكن تشوف السطر ده:
+### 8.8 سطور `ERROR` في الـ logs بتاعة PostgreSQL أول تشغيل
+في `docker compose logs postgres` ممكن تشوف السطر ده مرة أو اتنين:
 ```
-psql:/docker-entrypoint-initdb.d/init.sql:3: ERROR:  database "portal" already exists
+ERROR:  relation "__EFMigrationsHistory" does not exist
 ```
-**السبب:** الملف `deploy/postgres/init.sql` على main بيعمل database اسمها `portal`، والصورة نفسها بتعملها لوحدها لأن `POSTGRES_USER` اسمه `portal`.
-لما جرّبت هنا، الـ postgres كمّل عادي والـ databases التانية اتعملت وكله اشتغل، بس ممكن على جهازك أول تشغيل يقف والـ postgres يفضل **unhealthy**.
-**الحل:** شغّل `docker compose up -d` تاني. ولو لسه في مشكلة: `docker compose down -v` وبعدين `docker compose up -d`.
-**الحل النهائي:** PR 8 (مفتوح) بيشيل السطر ده من `init.sql`.
+ده طبيعي: كل تطبيق أول ما يقوم بيسأل الأول عن جدول الـ migrations قبل ما يعمله. مش محتاج تعمل حاجة.
+
+> المشكلة القديمة بتاعة `database "portal" already exists` اتحلت في PR 8 (اتشال السطر ده من `deploy/postgres/init.sql`)، وجرّبت تشغيل جديد من الصفر والسطر ده ماظهرش.
 
 ### 8.9 تطبيق من التطبيقات فضل يعيد تشغيل نفسه (Restarting)
 شوف السبب في الـ logs: `docker compose logs identity` (غيّر الاسم حسب التطبيق).
@@ -697,18 +711,28 @@ Get-ChildItem -Recurse -Include *.db,*.db-shm,*.db-wal -Path src | Remove-Item
 ```
 (الملفات دي في `.gitignore`، ومش هتأثر على الكود.)
 
+<a id="812"></a>
+### 8.12 "Too many wrong passwords for this user name"
+**السبب:** اسم المستخدم ده اتكتب له 5 باسوردات غلط خلال 15 دقيقة، فاتقفل (شوف [5.10](#5)).
+**الحل:** استنى 15 دقيقة، أو ادخل بمستخدم تاني في الوقت ده. القفل على الاسم بس، فالمستخدمين التانيين شغالين عادي.
+لو عايز تغيّر الأرقام دي وانت بتجرّب، عدّل `SignInLimits` في `src/Identity/HostPortal.Identity/appsettings.json` (مثلاً `"MaxFailures": 0` بيلغي القفل)، وأعد تشغيل Aspire.
+
+### 8.13 "Too many sign-in attempts from your network"
+**السبب:** اتبعت أكتر من 30 باسورد في دقيقة من نفس الجهاز (ده بيحصل غالباً لو بتجرّب كتير ورا بعض).
+**الحل:** استنى دقيقة وجرّب تاني.
+
 ---
 
 <a id="9"></a>
 ## 9. إيه اللي اتجرّب وإيه اللي ماتجربش
 
-**اتجرّب فعلاً على main** (على Linux، 17 ديسمبر 2026):
+**اتجرّب فعلاً على main** (على Linux، 20 ديسمبر 2026، بعد PR 10):
 - `npm ci` و `npm run build` و `dotnet build` (0 warnings).
-- `dotnet test`: ‏115 unit + ‏22 integration، كلهم نجحوا. `npm test`: ‏42 نجحوا، والـ typecheck نضيف.
-- **Aspire** (`dotnet run --project src/AppHost/HostPortal.AppHost`): الـ 6 تطبيقات + Redis قاموا على نفس الـ ports اللي في الجدول، والـ dashboard على https://localhost:17000 بلينك `login?t=`. واختبارات المتصفح: 7 نجحوا (و 6 متخطيين زي ما هو متوقع). وجرّبت كمان صفحة Administration و `/api/audit` وزرار **Send a test** وصفحة **Sign-in methods**.
-- **Docker Compose** (`bash deploy/new-env.sh` ← build ← up): كل الـ containers قامت، والعناوين التلاتة ردّت، واختبارات المتصفح مع `COMPANY_SIGNIN=1`: ‏13 من 13 نجحوا.
-- نسخة Vue (PR 7): `npm ci` و `npm run build` و `npm test` (43) و typecheck نجحوا بنفس الأوامر.
-- اتأكدت إن `new-env.sh` بيقع لو الملف فيه CRLF (عشان كده خطوة 2.1)، وإن ملف الـ LDAP مش بيتأثر بـ CRLF.
+- `dotnet test`: ‏132 unit + ‏27 integration، كلهم نجحوا. `npm test`: ‏43 نجحوا، والـ typecheck نضيف.
+- **Aspire** (`dotnet run --project src/AppHost/HostPortal.AppHost`): الـ 6 تطبيقات + Redis قاموا على نفس الـ ports اللي في الجدول، والـ dashboard على https://localhost:17000 بلينك `login?t=`. واختبارات المتصفح: 7 نجحوا (و 6 متخطيين زي ما هو متوقع). وجرّبت كمان تغيير دور `bob` من صفحة People وهو مفتوح (5.8)، والقفل بعد 5 باسوردات غلط لـ `carol` بنفس الرسايل المكتوبة في 5.10.
+- **Docker Compose** من الصفر (`down -v` ← `bash deploy/new-env.sh` ← build ← up): كل الـ containers قامت، وماظهرش خطأ `database "portal" already exists`، واختبارات المتصفح مع `COMPANY_SIGNIN=1`: ‏13 من 13 نجحوا. وجرّبت تغيير دور `frank` بـ `dave` وهو مفتوح.
+- مفيش متغيرات جديدة في `.env` من PR 7 و 8 و 9، فـ `.env` القديم شغال زي ما هو.
+- اتأكدت إن `new-env.sh` بيقع لو الملف فيه CRLF (عشان كده خطوة 2.1)، وإن ملف الـ LDAP مش بيتأثر بـ CRLF (اتجرّب يوم 17 ديسمبر).
 
 **ماتجربش** (مفيش Windows هنا):
 - أي حاجة خاصة بـ Windows: Docker Desktop، Git Bash، PowerShell، نافذة `dotnet dev-certs https --trust`، `certutil`، وتثبيت الشهادة في Chrome/Edge/Firefox.
