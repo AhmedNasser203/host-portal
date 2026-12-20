@@ -333,10 +333,14 @@ change. Every change is an audit event: `system.settings_changed`, `system.setti
 When changes take effect:
 
 - System changes apply at once on the instance that made them, and on other host instances within 30 seconds.
-- A role given or taken away reaches the person's portal session at their next sign-in. To cut someone off at once,
-  switch the account off.
-- Switching an account off revokes its tokens: it cannot sign in, and its open portal session ends when its access
-  token runs out (15 minutes at most).
+- A role given or taken away reaches the person's open portal session on their next request, without signing in
+  again. The host also tells their open shell over SignalR (`access-changed`), so the shell can call
+  `POST /api/session/refresh` and read its menu again at once.
+- Switching an account off revokes its tokens: it cannot sign in, and its open portal session ends on its next
+  request.
+- With more than one host instance, these are immediate only with the shared Redis cache (`ConnectionStrings:redis`)
+  and SignalR reaching every instance. Otherwise a session on another instance picks up the change when its access
+  token is next refreshed (15 minutes at most), because each refresh also reads the account again.
 
 `Portal:Roles` lists extra role names to offer on these pages besides the ones systems already need. The system id
 `admin` is reserved for the admin pages.

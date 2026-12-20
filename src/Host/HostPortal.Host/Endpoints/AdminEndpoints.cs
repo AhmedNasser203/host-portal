@@ -3,6 +3,8 @@ using HostPortal.Common.Security;
 using HostPortal.Exceptions;
 using HostPortal.Host.Auth;
 using HostPortal.Host.Systems;
+using HostPortal.Notifications.Hub;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Caching.Hybrid;
 
 namespace HostPortal.Host.Endpoints;
@@ -59,26 +61,39 @@ public static class AdminEndpoints
             identity.SendAsync(context, HttpMethod.Get, $"api/admin/accounts/{IdentityAdminClient.Segment(id)}"));
 
         admin.MapPut("/accounts/{id}/access", async (string id, AccountAccessUpdate change, HttpContext context,
-            IdentityAdminClient identity, HybridCache cache) =>
+            IdentityAdminClient identity, HybridCache cache, AccessChanges changes, IHubContext<NotificationHub> hub) =>
         {
             var result = await identity.SendAsync(context, HttpMethod.Put, $"api/admin/accounts/{IdentityAdminClient.Segment(id)}/access", change);
-            // The person's cached menu and system tokens were built from their old access.
-            await cache.RemoveByTagAsync(CacheTags.User(id), context.RequestAborted);
+            await AccessChangedAsync(id, result, context, cache, changes, hub);
             return result;
         });
 
         // The provider's key goes in the query string: a directory's key can hold a slash, which a path segment cannot.
         admin.MapDelete("/accounts/{id}/logins", async (string id, string provider, string key,
-            HttpContext context, IdentityAdminClient identity, HybridCache cache) =>
+            HttpContext context, IdentityAdminClient identity, HybridCache cache, AccessChanges changes, IHubContext<NotificationHub> hub) =>
         {
             var query = QueryString.Create(new Dictionary<string, string?> { ["provider"] = provider, ["key"] = key });
             var result = await identity.SendAsync(context, HttpMethod.Delete,
                 $"api/admin/accounts/{IdentityAdminClient.Segment(id)}/logins{query}");
-            await cache.RemoveByTagAsync(CacheTags.User(id), context.RequestAborted);
+            await AccessChangedAsync(id, result, context, cache, changes, hub);
             return result;
         });
 
         return endpoints;
+    }
+
+    /// <summary>
+    /// After an admin changed someone's access: their cached menu and system tokens are dropped, their open sessions
+    /// read their roles again on the next request, and their open shell is told to read its menu again.
+    /// </summary>
+    private static async Task AccessChangedAsync(string userId, IResult result, HttpContext context, HybridCache cache,
+        AccessChanges changes, IHubContext<NotificationHub> hub)
+    {
+        // The identity server refused the change (for example an unknown role): nothing changed.
+        if (result is IStatusCodeHttpResult { StatusCode: >= 400 })
+            return;
+        await cache.RemoveByTagAsync(CacheTags.User(userId), context.RequestAborted);
+        await AccessChangeNotice.SendAsync(userId, changes, hub, context.RequestAborted);
     }
 }
 
