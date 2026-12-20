@@ -79,6 +79,9 @@ whose source system matches the calling client.
 
 ## Running it
 
+A step-by-step guide in Arabic for a Windows machine, with what you should see after each step, a tour of every
+feature and common problems, is in [HOW-TO-RUN.md](HOW-TO-RUN.md).
+
 Prerequisites: .NET 10 SDK, Node.js 22 or later, and a trusted development certificate
 (`dotnet dev-certs https --trust`).
 
