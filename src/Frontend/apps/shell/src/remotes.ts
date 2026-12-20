@@ -4,8 +4,8 @@ import type { PortalRemoteModule, SystemFrontend } from "@host-portal/portal-sdk
 const registered = new Map<string, string>();
 
 /**
- * Loads a federated system's module at run time from the remote entry the manifest names. React and React DOM are
- * shared singletons, so a React system reuses the shell's copy instead of downloading its own.
+ * Loads a federated system's module at run time from the remote entry the manifest names. Vue is a shared
+ * singleton, so a Vue system reuses the shell's copy instead of downloading its own.
  */
 export async function loadSystemModule(frontend: SystemFrontend): Promise<PortalRemoteModule> {
   const { remoteName, remoteEntryUrl, exposedModule } = frontend;

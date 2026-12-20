@@ -32,7 +32,7 @@ to store audit events and push notifications.
 ```mermaid
 flowchart LR
     subgraph Browser
-        Shell["Shell (React)<br/>menu, bell, toasts,<br/>federated modules and iframes"]
+        Shell["Shell (Vue)<br/>menu, bell, toasts,<br/>federated modules and iframes"]
     end
 
     subgraph Host["Host portal (HostPortal.Host)"]
@@ -492,13 +492,13 @@ flowchart TB
 
 ## 10. Micro-frontends: modules and the iframe bridge
 
-The shell is a small React app (`src/Frontend/apps/shell`) that owns the fixed frame: the top bar, the menu, the
+The shell is a small Vue 3 app (`src/Frontend/apps/shell`) that owns the fixed frame: the top bar, the menu, the
 bell, the toasts and the theme. Each system's user interface is loaded into that frame in one of two ways, chosen
 per system by `Portal:Systems:{id}:Frontend` in the host's configuration and sent to the shell in the manifest.
 
 | `Frontend:Type` | How it is shown | Used by |
 | --- | --- | --- |
-| `Federated` | The shell loads the system's `remoteEntry.js` with Module Federation at run time and calls its `mount(element, context)`. The module renders in a shadow root inside the frame and shares the shell's React. | Leave requests |
+| `Federated` | The shell loads the system's `remoteEntry.js` with Module Federation at run time and calls its `mount(element, context)`. The module renders in a shadow root inside the frame and shares the shell's Vue. | Leave requests |
 | `Iframe` (default) | The shell shows `/systems/{id}/{path}` in an iframe. If the page loads `/portal-bridge/v1.js`, it talks to the shell through the bridge below; if not, it still works as a plain iframe. | System B (with the bridge), Systems A and C |
 
 Both kinds live on the portal's own origin, behind the gateway, so the cookie, CSRF and content security policy
@@ -508,9 +508,9 @@ adding a federated system is configuration only.
 ```mermaid
 flowchart LR
     subgraph Shell["Shell (host wwwroot)"]
-        Frame["Fixed frame<br/>App.tsx, Topbar, Menu, Toasts"]
+        Frame["Fixed frame<br/>App.vue, TopBar, SideMenu, ToastList"]
         Loader["remotes.ts<br/>registerRemotes + loadRemote"]
-        Framed["FramedSystem.tsx<br/>createFrameBridge"]
+        Framed["FramedSystem.vue<br/>createFrameBridge"]
     end
     Manifest["/api/manifest<br/>frontend per system"]
     subgraph LR["/systems/leave-requests/ (gateway)"]
@@ -535,11 +535,10 @@ mount(element: HTMLElement, context: PortalRemoteContext): () => void   // retur
 `context` (`src/Frontend/packages/portal-sdk/src/types.ts`) gives the module the user, the theme, its `basePath`
 (`/systems/{id}`, for its API calls through the gateway) and its current `path`, and lets it `navigate` (inside
 itself or to another system), `reportPath` when its own tabs change, `notify` (a toast), and subscribe to theme and
-path changes. The contract does not depend on React; a module built with any framework can implement it.
+path changes. The contract does not depend on Vue; a module built with any framework can implement it.
 
 The shell keeps the module's path in the address (`#/leave-requests/approvals`), so back, forward, refresh and
-links into a system's page all work. React and React DOM are shared as singletons, so a module does not download
-its own copy. If a module fails to load, the shell shows a banner with a link to the system's own page.
+links into a system's page all work. Vue is shared as a singleton, so a Vue module does not download its own copy. If a module fails to load, the shell shows a banner with a link to the system's own page.
 
 `PortalOptionsValidator` refuses to start the host if a federated system's `RemoteEntry` is not a relative path
 under the system (no `//`, `..` or backslash), its `RemoteName` is not a plain identifier, or its `ExposedModule`
@@ -556,7 +555,7 @@ values must be `--portal-*` custom properties without `url(`, `;` or braces. Any
 ```mermaid
 sequenceDiagram
     autonumber
-    participant S as Shell (FramedSystem.tsx)
+    participant S as Shell (FramedSystem.vue)
     participant F as System page in the iframe
     F->>S: ready
     S->>F: context { systemId, basePath, path, user, theme }
@@ -599,6 +598,60 @@ the gateway (`PathBase` is set), so its own login form still works on its own:
 The script applies the theme as `--portal-*` variables, reports the page's path and height, and turns a
 `navigate` message from the shell into a page load. A page that uses `--portal-*` variables in its CSS follows the
 portal's light and dark themes.
+
+### Reading the front-end code (Vue)
+
+The front ends are written in [Vue 3](https://vuejs.org/guide/introduction.html) with TypeScript, built by Vite.
+Every screen is a single-file component (`.vue`): a `<script setup lang="ts">` block with the component's data and
+functions, and a `<template>` block with its HTML. The shell's styles are in `app.css`; the Leave requests module's
+are in `styles.css`, which `mount.ts` puts inside the module's shadow root (so the components have no `<style>` blocks).
+
+```text
+src/Frontend/
+  packages/portal-sdk/src/      plain TypeScript, no Vue: types, theme, hash routes, the module contract, the iframe bridge
+  apps/shell/src/
+    main.ts                     createApp(App).mount("#root"): the start of the shell
+    App.vue                     signs in, loads /api/manifest, holds the state, picks what the content area shows
+    api.ts                      fetch with the X-CSRF header; a 401 sends the browser to sign in
+    router.ts                   useHashRoute(): the #/system/path in the address bar, as a reactive value
+    theme.ts                    useTheme(): light or dark, saved in localStorage
+    notifications.ts            useLiveNotifications(): the SignalR connection to /hubs/notifications
+    remotes.ts                  loads a federated module at run time (Module Federation)
+    components/
+      TopBar.vue, SideMenu.vue, ToastList.vue, WelcomePage.vue   the fixed frame
+      SystemView.vue            picks FederatedSystem.vue (a module) or FramedSystem.vue (an iframe)
+      admin/                    AdminPage.vue with its tabs: SystemsAdmin, SystemEditor, PeopleAdmin, AccountPanel, ActivityAdmin
+  apps/leave-requests/src/
+    mount.ts                    the module's one export: makes a shadow root and runs createApp(App, { context }) in it
+    standalone.ts               the same UI as a page of its own (index.html), when the system is opened directly
+    App.vue, MyRequests.vue, ApprovalsList.vue   the screens
+  apps/*/test/                  unit tests (Vitest and @vue/test-utils)
+  e2e/                          browser tests (Playwright) against the running portal
+```
+
+The Vue ideas the code uses, each with one place to see it:
+
+| Idea | What it does | Example |
+| --- | --- | --- |
+| `ref()` | A value the template follows: change `x.value` and the screen updates. | `unread` and `toasts` in `App.vue` |
+| `reactive()` | The same for an object whose fields change one by one. | the form in `SystemEditor.vue` |
+| `shallowRef()` | Follows only replacing the whole value, so the object inside stays plain. Used for data that is posted to iframes. | `manifest` in `App.vue` |
+| `computed()` | A value worked out from others, recalculated only when they change. | `system`, `showAdmin` in `App.vue` |
+| `watch()` | Runs code when a value changes (`immediate: true` also runs it at once). | loading a page of people in `PeopleAdmin.vue` |
+| `defineProps` / `defineEmits` | Data goes down to a child as props; the child tells its parent what happened with events (`emit("saved", system)`, heard as `@saved`). | `SystemEditor.vue` |
+| `v-if`, `v-for`, `v-model` | Show something only when true, repeat it per item, and bind an input to a value both ways. | `TopBar.vue`, `ActivityAdmin.vue` |
+| `:key` | A new key makes Vue build a fresh component instead of reusing the old one. | `SystemView` and `AccountPanel` |
+| `onMounted` / `onBeforeUnmount` | Run code once the component is on the page, and clean up before it goes. | `FramedSystem.vue` starts and stops the bridge |
+| Composables | A function named `useSomething()` that bundles state and its lifecycle so components can share it. | `useHashRoute`, `useTheme`, `useLiveNotifications` |
+| Custom directive | Code attached to an element, written `v-name`. | `v-focus` in `ApprovalsList.vue` |
+
+Data flows one way: `App.vue` owns the manifest, the route, the theme, the notifications and the toasts, passes
+them down as props, and changes them when a child emits an event. A federated module is a separate Vue app with its
+own state; it talks to the shell only through the `context` it gets in `mount`.
+
+To add a screen to the shell: make a `.vue` file under `components/`, import it in the component that shows it, and
+give it props for what it needs and events for what it changes. `npm run typecheck` (vue-tsc) checks the templates
+too, so a misspelled prop or a wrong type is caught before the build.
 
 ### Front-end source and build
 
