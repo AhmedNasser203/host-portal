@@ -1,6 +1,6 @@
 import { HubConnectionBuilder, LogLevel } from "@microsoft/signalr";
 import type { NotificationSeverity } from "@host-portal/portal-sdk";
-import { useEffect, useState } from "react";
+import { ref, watch, type Ref } from "vue";
 
 export interface PortalNotification {
   id: string;
@@ -12,29 +12,39 @@ export interface PortalNotification {
   createdAt: string;
 }
 
-/** Live notifications from the host's SignalR hub. The shell works without them if the hub cannot be reached. */
-export function useLiveNotifications(onNotification: (n: PortalNotification) => void, enabled: boolean): boolean {
-  const [connected, setConnected] = useState(false);
+/**
+ * Live notifications from the host's SignalR hub, connected while `enabled` is true (once the user is signed in).
+ * The shell works without them if the hub cannot be reached. `onAccessChanged` runs when an admin changes the
+ * signed-in person's roles or switches their account off (hosts that never send "access-changed" simply never call it).
+ */
+export function useLiveNotifications(
+  onNotification: (n: PortalNotification) => void,
+  enabled: Ref<boolean>,
+  onAccessChanged?: () => void,
+) {
+  const connected = ref(false);
 
-  useEffect(() => {
-    if (!enabled) return;
+  watch(enabled, (on, _, onCleanup) => {
+    if (!on) return;
     const connection = new HubConnectionBuilder()
       .withUrl("/hubs/notifications")
       .withAutomaticReconnect()
       .configureLogging(LogLevel.Warning)
       .build();
     connection.on("notification", onNotification);
-    connection.onreconnected(() => setConnected(true));
-    connection.onclose(() => setConnected(false));
+    if (onAccessChanged) connection.on("access-changed", onAccessChanged);
+    connection.onreconnected(() => { connected.value = true; });
+    connection.onclose(() => { connected.value = false; });
     let stopped = false;
     connection.start()
-      .then(() => !stopped && setConnected(true))
+      .then(() => { if (!stopped) connected.value = true; })
       .catch((error: unknown) => console.warn("Live notifications are not available", error));
-    return () => {
+    // Runs when enabled turns false again or the component that called this goes away.
+    onCleanup(() => {
       stopped = true;
       void connection.stop();
-    };
-  }, [onNotification, enabled]);
+    });
+  }, { immediate: true });
 
   return connected;
 }

@@ -26,7 +26,7 @@ flowchart LR
 | `src/Systems/SystemB.Legacy` | Example of a legacy system with its own users and login form. The gateway's signed headers are translated into its own session. |
 | `src/Systems/SystemC.Api` | Example of a system that only understands API keys. |
 | `src/Systems/LeaveRequests.Api` | A realistic demo system, added the way the "Adding a new system" steps describe: employees ask for leave, approvers approve or reject, with its own database, rules, page, audit trail and notifications. |
-| `src/Frontend` | The front ends (npm workspaces, React, Vite, Module Federation): the shell, the Leave requests module, and `portal-sdk` with the module contract and the iframe bridge for legacy systems. |
+| `src/Frontend` | The front ends (npm workspaces, Vue 3, TypeScript, Vite, Module Federation): the shell, the Leave requests module, and `portal-sdk` with the module contract and the iframe bridge for legacy systems. [Reading the front-end code](docs/ARCHITECTURE.md#reading-the-front-end-code-vue) is a short guide to how it is laid out. |
 | `docs/ARCHITECTURE.md` | Diagrams of how the code fits together and how each request flows. |
 | `src/BuildingBlocks/*` | The shared libraries, packaged as NuGet packages (see below). |
 | `src/AppHost/HostPortal.AppHost` | .NET Aspire app host: runs everything plus Redis, with the dashboard for logs, traces and metrics. |
@@ -424,9 +424,11 @@ COMPANY_SIGNIN=1 PORTAL_URL=https://portal.localhost:7000 NODE_EXTRA_CA_CERTS=./
   one to everyone and moves it, puts it back, needs the CSRF header, never sees a secret, and manages accounts with
   their own token, with audit events for each. Unit tests cover role names, merging settings with configuration,
   storing only what differs, and revoking tokens when an account is switched off.
-- **Front-end unit tests** (Vitest): safe paths and hash routes, the bridge's message parsing, origin and window
-  checks, theme sanitizing, and both ends of the bridge talking to each other.
-- **End-to-end tests** (Playwright): Leave requests mounted as a federated module sharing the shell's React, its
+- **Front-end unit tests** (Vitest, with `@vue/test-utils` for components): safe paths and hash routes, the bridge's
+  message parsing, origin and window checks, theme sanitizing, both ends of the bridge talking to each other, the
+  admin pages saving with the CSRF header and refusing bad role names, and the Leave requests module mounting in its
+  shadow root, following the shell's path and cleaning up when unmounted.
+- **End-to-end tests** (Playwright): Leave requests mounted as a federated module sharing the shell's Vue, its
   tabs in the address with back and deep links, its toast and the server's live notification, the theme reaching
   the module and the iframes, System B's resize, toast and link to another system through the bridge, System A as a
   plain iframe, and a user seeing only their own systems. With `COMPANY_SIGNIN=1` against the container run, they

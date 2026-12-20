@@ -17,7 +17,7 @@ function watchErrors(page: Page) {
   return errors;
 }
 
-test("the shell mounts Leave requests as a federated module and shares React with it", async ({ page }) => {
+test("the shell mounts Leave requests as a federated module and shares Vue with it", async ({ page }) => {
   const errors = watchErrors(page);
   const requests: string[] = [];
   page.on("request", (r) => requests.push(new URL(r.url()).pathname));
@@ -34,8 +34,8 @@ test("the shell mounts Leave requests as a federated module and shares React wit
   await expect(page.locator(".content iframe")).toHaveCount(0);
 
   expect(requests).toContain("/systems/leave-requests/remoteEntry.js");
-  // React DOM comes from the shell: the remote's own copy is never downloaded.
-  expect(requests.filter((p) => p.startsWith("/systems/leave-requests/") && p.includes("react_mf_2_dom_mf_1_client"))).toEqual([]);
+  // Vue comes from the shell: the remote's own copy (its "prebuild" chunk of vue) is never downloaded.
+  expect(requests.filter((p) => p.startsWith("/systems/leave-requests/") && p.includes("__prebuild__vue__"))).toEqual([]);
   expect(errors).toEqual([]);
 });
 

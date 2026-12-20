@@ -91,3 +91,13 @@ export const isAdmin = (roles: readonly string[]) => roles.includes(ADMIN_ROLE);
 export const isValidRole = (role: string) => /^[a-z0-9][a-z0-9._-]{0,63}$/.test(role);
 
 export const when = (value: string | null) => (value ? new Date(value).toLocaleString() : "never");
+
+/** "key: value" pairs from an audit event's data, skipping empty values. */
+export function details(dataJson: string): string {
+  try {
+    const data = JSON.parse(dataJson) as Record<string, string | null> | null;
+    return Object.entries(data ?? {}).filter(([, v]) => v !== null && v !== "").map(([k, v]) => `${k}: ${v}`).join(", ");
+  } catch {
+    return "";
+  }
+}
